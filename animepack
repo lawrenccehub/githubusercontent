@@ -77,13 +77,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V30] " .. tostring(message))
+    print("[AGONY Farm V32] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V30] " .. tostring(message))
+        warn("[AGONY Farm V32] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -91,7 +91,45 @@ local function releasePrompt()
     activePrompt = nil
     if prompt then pcall(function() prompt:InputHoldEnd() end) end
 end
+local returnCollision
+local function restoreReturnCollision()
+    local state=returnCollision
+    returnCollision=nil
+    if not state then return end
+    if state.connection then state.connection:Disconnect() end
+    for part,old in pairs(state.parts) do
+        if part.Parent then pcall(function() part.CanCollide=old end) end
+    end
+    table.clear(state.parts)
+end
+local function beginReturnCollision(character)
+    restoreReturnCollision()
+    if not character or not requested or disposed then return false end
+    local state={character=character,parts={}}
+    returnCollision=state
+    local function apply()
+        if returnCollision~=state then return end
+        if disposed or not requested or not running or player.Character~=character then
+            restoreReturnCollision()
+            return
+        end
+        for _,part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                if state.parts[part]==nil then state.parts[part]=part.CanCollide end
+                if part.CanCollide then part.CanCollide=false end
+            end
+        end
+    end
+    local ok,err=pcall(apply)
+    if not ok then restoreReturnCollision();report("return_collision",err);return false end
+    state.connection=MovementRunService.PreSimulation:Connect(function()
+        local success,message=pcall(apply)
+        if not success then restoreReturnCollision();report("return_collision",message) end
+    end)
+    return true
+end
 local function pauseWorker()
+    restoreReturnCollision()
     requested = false
     running = false
     if activeTween then pcall(function() activeTween:Cancel() end) end
@@ -430,24 +468,40 @@ local function returnToSafeZone()
             report("return_depth","Below-map route too close to world fall limit; using normal return.")
             table.insert(route,{target,"Returning to SafeZone"})
         end
-        for _,step in ipairs(route) do
-            local proceed, reason=observeCarry()
-            if not proceed then
-                if reason=="carry_cleared" then break end
-                publish("Return interrupted")
-                return
-            end
-            if not running or root()~=hrp then return end
-            publish(step[2])
-            local reached, moveReason=tweenTo(step[1],observeCarry)
-            if not running or root()~=hrp then return end
-            if moveReason=="carry_cleared" then break end
-            if not reached then
-                publish("Return incomplete")
-                report("position","Return movement interrupted; no final position snap applied.")
-                return
-            end
+        if not beginReturnCollision(player.Character) then
+            publish("Return collision unavailable")
+            return
         end
+        log("Return collision disabled locally")
+        local ok,completed=pcall(function()
+            for _,step in ipairs(route) do
+                local proceed, reason=observeCarry()
+                if not proceed then
+                    if reason=="carry_cleared" then break end
+                    publish("Return interrupted")
+                    return false
+                end
+                if not running or root()~=hrp then return false end
+                publish(step[2])
+                local reached, moveReason=tweenTo(step[1],observeCarry)
+                if not running or root()~=hrp then return false end
+                if moveReason=="carry_cleared" then break end
+                if not reached then
+                    publish("Return incomplete")
+                    report("position","Return movement interrupted; no final position snap applied.")
+                    return false
+                end
+            end
+            return true
+        end)
+        restoreReturnCollision()
+        if not ok then
+            if activeTween then pcall(function() activeTween:Cancel() end);activeTween=nil end
+            publish("Return error - see console")
+            report("return_route",completed)
+            return
+        end
+        if not completed then return end
     end
     if clearedDistance == nil then
         publish("Waiting at SafeZone")
@@ -1287,7 +1341,7 @@ for i, name in ipairs(names) do
 assert(type(name) == "string" and not tabs[name], "Tab names must be unique strings")
 local b = button(tabScroll, "", UDim2.new(1, -2, 0, 42))
 b.LayoutOrder = i
-local symbols={Home="⌂",Settings="⚙",Main="▦",Farm="◆",Packs="◇",Progress="↑",Egg="◇",Boss="✦",Trade="⇄",Event="★",Island="⌖"}
+local symbols={Home="⌂",Settings="⚙",Main="▦",Farm="◆",Packs="◇",Progress="↑",Dungeon="✦",Egg="◇",Boss="✦",Trade="⇄",Event="★",Island="⌖"}
 local index = label(b, symbols[name] or string.format("%02d", i), UDim2.fromOffset(34,42), UDim2.fromOffset(7,0), 25)
 index.TextXAlignment=Enum.TextXAlignment.Center
 index.TextColor3 = C.muted
@@ -2110,8 +2164,8 @@ local Hub = AgonyUI.Create({
     HideUsername = true,
     DiscordURL = "https://discord.gg/PNrfkj73eT",
     TikTokURL = "https://www.tiktok.com/@mrpopscle12?is_from_webapp=1&sender_device=pc",
-    Tabs = {"Home", "Farm", "Packs", "Progress", "Settings"},
-    Descriptions = {Farm = "Auto Steal / Treadmill", Packs = "Open mature packs", Progress = "Upgrades / Gear / Rebirth", Settings = "Preferences"},
+    Tabs = {"Home", "Farm", "Packs", "Progress", "Dungeon", "Settings"},
+    Descriptions = {Farm = "Auto Steal / Treadmill", Packs = "Open mature packs", Progress = "Upgrades / Gear / Rebirth", Dungeon = "Readiness check", Settings = "Preferences"},
     OpenOnLoad = true,
     LoadingTime = 10,
     Logo = "",
@@ -2516,6 +2570,95 @@ local function addRecoveredFeatures(Hub)
     end)
 end
 addRecoveredFeatures(Hub)
+local function addDungeonReadiness(hub)
+    local tab="Dungeon"
+    hub:Section(tab,"Dungeon diagnostics",false)
+    local overall=hub:Label(tab,"Auto Dungeon","Not implemented")
+    local configs=hub:Label(tab,"Dungeon modules","Not checked")
+    local names=hub:Label(tab,"Dungeon choices","Not checked")
+    local minimum=hub:Label(tab,"Required Speed","Not checked")
+    local portal=hub:Label(tab,"Portal status","Not checked")
+    local party=hub:Label(tab,"Party remotes","Not checked")
+    local events=hub:Label(tab,"Event binding","Unverified")
+    hub:Label(tab,"Argument encoding","Unverified")
+    hub:Label(tab,"Cross-place reload","Unverified")
+    local checking=false
+    local function check()
+        if checking or disposed then return end
+        checking=true
+        setStatus(overall,"Checking...")
+        task.spawn(function()
+            local ok,err=pcall(function()
+                local shared=RS:FindFirstChild("Shared")
+                local cfg=shared and shared:FindFirstChild("Configs")
+                local util=shared and shared:FindFirstChild("Utilities")
+                local modules=shared and shared:FindFirstChild("Modules")
+                local receiver=modules and modules:FindFirstChild("DataReceiver")
+                local expected={{cfg,"TowerConfig"},{cfg,"DungeonTreadmillConfig"},{util,"DungeonUtil"},{util,"TowerUtil"},{receiver,"PlayerData"},{receiver,"ServerData"}}
+                local count=0
+                local prefix="[AGONY Dungeon V32] "
+                print(prefix.."Read-only check; PlaceId="..tostring(game.PlaceId))
+                for _,entry in ipairs(expected) do
+                    local instance=entry[1] and entry[1]:FindFirstChild(entry[2])
+                    local present=instance~=nil and instance:IsA("ModuleScript")
+                    if present then count+=1 end
+                    print(prefix..entry[2]..": "..(present and "present" or "missing"))
+                end
+                setStatus(configs,tostring(count).."/6 present")
+                local tower=cfg and cfg:FindFirstChild("TowerConfig")
+                local towerData
+                if tower and tower:IsA("ModuleScript") then
+                    local loaded,value=pcall(require,tower)
+                    if loaded and type(value)=="table" then towerData=value end
+                end
+                local choices={}
+                if towerData and type(towerData.Dungeons)=="table" then
+                    for key in pairs(towerData.Dungeons) do
+                        if type(key)=="string" then table.insert(choices,key) end
+                    end
+                end
+                table.sort(choices)
+                setStatus(names,#choices>0 and tostring(#choices).." found" or "Unavailable")
+                for _,name in ipairs(choices) do print(prefix.."Dungeon: "..name) end
+                local required=towerData and type(towerData.Portal)=="table" and tonumber(towerData.Portal.MinimumSpeed)
+                setStatus(minimum,required and string.format("%.4g",required) or "50B (fallback)")
+                local dungeon=util and util:FindFirstChild("DungeonUtil")
+                setStatus(portal,"Unavailable")
+                if dungeon and dungeon:IsA("ModuleScript") then
+                    local loaded,value=pcall(require,dungeon)
+                    if loaded and type(value)=="table" and type(value.GetPortal)=="function" then
+                        local success,open,remaining=pcall(value.GetPortal,workspace:GetServerTimeNow())
+                        if success and type(open)=="boolean" then
+                            setStatus(portal,open and "Open" or "Closed")
+                            print(prefix.."Portal="..tostring(open).." | extra="..tostring(remaining))
+                        else
+                            setStatus(portal,"Not confirmed")
+                        end
+                    end
+                end
+                local found=0
+                for _,name in ipairs({"SetTeam","Open","Start","Leave"}) do
+                    local instance=remote("DungeonParty",name)
+                    local expectedClass=name=="Leave" and "RemoteEvent" or "RemoteFunction"
+                    local matched=instance and instance:IsA(expectedClass)
+                    if matched then found+=1 end
+                    print(prefix.."DungeonParty."..name..": "..(instance and instance.ClassName or "missing"))
+                end
+                setStatus(party,tostring(found).."/4 matched")
+                setStatus(events,"Unverified")
+                setStatus(overall,"Bindings incomplete")
+                print(prefix.."No remote requests sent. Event subscription, serialization and cross-place reload remain unverified.")
+            end)
+            checking=false
+            if not ok then
+                setStatus(overall,"Check failed")
+                warn("[AGONY Dungeon V32] "..tostring(err))
+            end
+        end)
+    end
+    hub:Button(tab,"Check Dungeon Setup","CHECK",check)
+end
+addDungeonReadiness(Hub)
 Hub:Button("Settings", "Unload UI", "UNLOAD", function()
     controller.Stop()
     Hub:Destroy()
@@ -2534,6 +2677,7 @@ task.spawn(function()
                 if requested then return cycle() end
                 return false
             end)
+            restoreReturnCollision()
             if not ok then
                 releasePrompt()
                 if activeTween then pcall(function() activeTween:Cancel() end); activeTween = nil end
@@ -2604,4 +2748,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V30 ready. All automation OFF by default.")
+print("[AGONY HUB] V32 ready. All automation OFF by default.")
