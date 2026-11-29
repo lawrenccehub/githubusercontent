@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.141",
+"11.9.142",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7088,12 +7088,20 @@ local lastClickError=nil
 local modules={}
 local frameTime=1/60
 local hitWaitSince,frameSerial,lastHitFrame=0,0,-1
+local lastFrameAt=0
+local targetChangedAt,observedCenter,observedWidth=0,nil,nil
+local sentCursor,sentCenter,sentWidth
+local function resetHitGuard()
+targetChangedAt,observedCenter,observedWidth=0,nil,nil
+sentCursor,sentCenter,sentWidth=nil,nil,nil
+end
 local lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 on(Run.RenderStepped,function(dt)
 if enabled then
 local sample=math.clamp(dt,1/240,2)
 frameTime=math.max(sample,frameTime*0.8+sample*0.2)
 frameSerial=frameSerial+1
+lastFrameAt=os.clock()
 end
 end)
 local mobileTouches={}
@@ -7313,6 +7321,7 @@ chestAt,returning,mapPendingUntil=nil,false,0
 returnStarted=0
 chestSeen,lastDigAction=false,0
 hitWaitSince,lastHitFrame=0,-1
+resetHitGuard()
 lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 nextTravel,nextAction=0,0
 digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
@@ -7582,19 +7591,30 @@ if lastBarMotionAt==0 or cursorX~=lastBarCursor or centerX~=lastBarCenter or wid
 lastBarMotionAt=now
 lastBarCursor,lastBarCenter,lastBarWidth=cursorX,centerX,widthX
 end
+if observedCenter==nil or math.abs(centerX-observedCenter)>0.0001 or math.abs(widthX-observedWidth)>0.0001 then
+observedCenter,observedWidth=centerX,widthX
+targetChangedAt=now
+end
+if sentCursor~=nil and frameSerial~=lastHitFrame and(math.abs(cursorX-sentCursor)>0.0001 or math.abs(centerX-sentCenter)>0.0001 or math.abs(widthX-sentWidth)>0.0001)then
+sentCursor,sentCenter,sentWidth=nil,nil,nil
+end
 local fastHit=treasureIsMobile()or lowFPS
 local allowNormal=fastHit or now-hitWaitSince>=0.9
 local function hitWindow()
-if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent then return false end
-local width=hit.Size.X.Scale
+if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent or sentCursor~=nil then return false end
+local currentTime=os.clock()
+if frameSerial==lastHitFrame or currentTime-lastFrameAt>math.min(0.035,frameTime*0.85) or currentTime-targetChangedAt<0.13 then return false end
+local position,center,width=cursor.Position.X.Scale,hit.Position.X.Scale,hit.Size.X.Scale
+if math.abs(center-observedCenter)>0.0001 or math.abs(width-observedWidth)>0.0001 then return false end
 local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
-local factor=allowNormal and 0.46 or share*0.46
-return width>0 and math.abs(cursor.Position.X.Scale-hit.Position.X.Scale)<=width*factor
+local factor=allowNormal and 0.30 or share*0.40
+return width>0 and math.abs(position-center)<=width*factor
 end
 if lowFPS then say(allowNormal and "DIGGING - LOW FPS"or"DIGGING - PERFECT PRIORITY")end
 if frameSerial~=lastHitFrame and hitWindow()then
 local clicked,err=nativeClick(hitWindow)
 if clicked then
+sentCursor,sentCenter,sentWidth=cursorX,centerX,widthX
 lastDigAction=os.clock()
 lastHitFrame=frameSerial
 hitWaitSince=lastDigAction
@@ -7617,11 +7637,13 @@ pcall(controller.Cancel,controller)
 ownDig=false
 lastDigAction=0
 hitWaitSince=0
+resetHitGuard()
 nextAction=now+0.3
 end
 return 0
 end
 hitWaitSince,lastHitFrame=0,-1
+resetHitGuard()
 lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 if not closeMap()then say("CLOSE TREASURE MAP");return 0.3 end
 if not gui then say("WAITING FOR DIG UI");return 0.25 end
@@ -11762,7 +11784,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.141",
+Version="11.9.142",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12300,7 +12322,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.141",
+Version="11.9.142",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13476,7 +13498,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.141] Ready"
+"[AGONY HUB DEV V11.9.142] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13498,5 +13520,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.141 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.142 STARTUP ERROR]",err)
 end
