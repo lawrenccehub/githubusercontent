@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.127",
+"11.9.128",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7078,6 +7078,52 @@ local lastFound,originWorld,originPosition
 local chestAt,returning,mapPendingUntil=nil,false,0
 local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
+local pendingChestPoint,pendingChestAt=nil,0
+local lastClickError=nil
+local function nativeClick()
+if UIS:GetFocusedTextBox()then return false,"TEXT INPUT ACTIVE"end
+local camera=workspace.CurrentCamera
+if not camera then return false,"CAMERA NOT READY"end
+local size=camera.ViewportSize
+local inset=game:GetService("GuiService"):GetGuiInset()
+local function free(point)
+if point.X<20 or point.Y<70 or point.X>size.X-20 or point.Y>size.Y-30 then return false end
+local q=point-inset
+if window.Visible then
+local pos,sz=window.AbsolutePosition,window.AbsoluteSize
+if (point.X>=pos.X and point.X<=pos.X+sz.X and point.Y>=pos.Y and point.Y<=pos.Y+sz.Y)or(q.X>=pos.X and q.X<=pos.X+sz.X and q.Y>=pos.Y and q.Y<=pos.Y+sz.Y)then return false end
+end
+local ok,objects=pcall(pg.GetGuiObjectsAtPosition,pg,math.floor(q.X),math.floor(q.Y))
+if not ok then return false end
+for _,obj in ipairs(objects)do
+if obj:IsA("GuiButton")or obj:IsA("TextBox")or(obj:IsA("GuiObject")and obj.Active)then return false end
+end
+return true
+end
+local point=UIS:GetMouseLocation()
+if not free(point)then
+point=nil
+for _,xy in ipairs({{0.68,0.38},{0.76,0.48},{0.62,0.25},{0.4,0.3},{0.25,0.62},{0.82,0.7},{0.5,0.68}})do
+local candidate=Vector2.new(size.X*xy[1],size.Y*xy[2])
+if free(candidate)then point=candidate;break end
+end
+if not point then return false,"NO FREE CLICK AREA"end
+if type(mousemoveabs)~="function"then return false,"MOVE CURSOR OFF UI"end
+local moved=pcall(mousemoveabs,math.floor(point.X),math.floor(point.Y))
+if not moved then return false,"MOUSE MOVE FAILED"end
+end
+if type(mouse1click)=="function"then
+local ok,err=pcall(mouse1click)
+return ok,err
+end
+if type(mouse1press)=="function"and type(mouse1release)=="function"then
+local ok,err=pcall(mouse1press)
+if not ok then return false,err end
+task.wait(0.035)
+return pcall(mouse1release)
+end
+return false,"NATIVE CLICK UNAVAILABLE"
+end
 local function say(s)
 if alive then info.Text=s end
 end
@@ -7149,7 +7195,7 @@ local function chestPrompt(root)
 for _,part in ipairs(workspace:GetChildren())do
 if part.Name=="TreasureFx"and part:IsA("BasePart")and(part.Position-root.Position).Magnitude<=14 then
 local prompt=part:FindFirstChild("OpenPrompt")
-if prompt and prompt:IsA("BillboardGui")then return true end
+if prompt and prompt:IsA("BillboardGui")then return true,part end
 end
 end
 return false
@@ -7212,14 +7258,19 @@ if ownedMovement and chestPrompt(root)then chestAt=chestAt or now end
 if chestAt then
 if not acquire(world)then return 0.1 end
 if digging then say("FINISHING DIG");return 0.05 end
-local prompt=chestPrompt(root)
+local prompt,point=chestPrompt(root)
 if prompt then
 chestSeen=true
 say("COLLECTING CHEST")
 if now>=nextAction then
-nextAction=now+0.2
-controller:Activate()
-if not chestPrompt(root)then finish(os.clock(),state)end
+nextAction=now+0.35
+local clicked,err=nativeClick()
+if clicked then
+pendingChestPoint,pendingChestAt=point,now
+else
+say("CLICK FAILED: "..tostring(err))
+if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
+end
 end
 return 0.05
 end
@@ -7250,6 +7301,15 @@ release(false)
 reset()
 say("CHEST COLLECTED")
 return 0.5
+end
+if pendingChestPoint then
+if not pendingChestPoint.Parent then
+pendingChestPoint,pendingChestAt=nil,0
+elseif now-pendingChestAt>18 then
+release(false);say("CHEST CLEANUP STUCK - REJOIN");return 1
+else
+release(false);say("CHEST FINISHING");return 0.2
+end
 end
 if completedMap then
 if mapKey(state)==completedMap and now<completedUntil then return 0.1 end
@@ -7322,8 +7382,11 @@ if hit and cursor and hit:IsA("GuiObject")and cursor:IsA("GuiObject")then
 local width=hit.Size.X.Scale
 if width>0 and math.abs(cursor.Position.X.Scale-hit.Position.X.Scale)<=width*0.42 then
 nextAction=now+0.35
-lastDigAction=now
-controller:Activate()
+local clicked,err=nativeClick()
+if clicked then lastDigAction=now else
+say("CLICK FAILED: "..tostring(err))
+if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
+end
 end
 end
 if now-lastDigAction>8 then
@@ -7368,8 +7431,8 @@ pcall(function()player:RequestStreamAroundAsync(spot,3)end)
 if blocked()then return 0.3 end
 end
 say("STARTING DIG")
-local ok,err=pcall(controller.Activate,controller)
-local deadline=os.clock()+0.5
+local ok,err=nativeClick()
+local deadline=os.clock()+1.0
 repeat
 if not alive or not enabled then return 0.1 end
 if gui.Enabled or player:GetAttribute("DiggingActive")==true then break end
@@ -7379,26 +7442,26 @@ local started=gui.Enabled or player:GetAttribute("DiggingActive")==true
 if started then
 ownDig=true;beginFailures=0;syncAttempts=0;lastDigAction=os.clock();nextAction=os.clock()+0.05;say("DIGGING")
 else
-ownDig=false;lastDigAction=0;beginFailures=beginFailures+1
+ownDig=false;lastDigAction=0;if ok then beginFailures=beginFailures+1 end
 nextAction=os.clock()+math.min(2,0.3*beginFailures)
-say(ok and("DIG RETRY "..beginFailures)or"DIG ERROR")
+say(ok and("DIG RETRY "..beginFailures)or("CLICK FAILED: "..tostring(err)))
 if beginFailures==1 or beginFailures%3==0 then
 local r=currentRoot()
-warn("[AGONY TREASURE] Begin not confirmed", "Attempt",beginFailures,"Island",state.Island,"World",world,"ReplicaWorld",replicaWorld,"TargetWorld",island.World,"AtTreasureSpot",player:GetAttribute("AtTreasureSpot"),"Distance",r and (r.Position-spot).Magnitude,"Result",ok and "Native controller returned without starting"or tostring(err))
+consoleWarn("[AGONY TREASURE] Begin not confirmed", "Attempt",beginFailures,"Island",state.Island,"World",world,"ReplicaWorld",replicaWorld,"TargetWorld",island.World,"AtTreasureSpot",player:GetAttribute("AtTreasureSpot"),"Distance",r and (r.Position-spot).Magnitude,"Result",ok and "Native click sent; dig not confirmed"or tostring(err))
 end
 end
 return 0.1
 end
 toggle(row,function(v)
 enabled=v
-if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
+if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
 end)
 settingsUI.treasureShutdown=function()enabled=false;release(true);reset()end
 say("OFF")
 task.spawn(function()
 while alive do
 local ok,delay=pcall(tick)
-if not ok then release(true);say("RETRYING");if env.AGONY_DEBUG then warn("[AGONY TREASURE]",delay)end;delay=1.5 end
+if not ok then release(true);say("RETRYING");consoleWarn("[AGONY TREASURE]",delay);delay=1.5 end
 task.wait(type(delay)=="number"and delay or 0.3)
 end
 release(true)
@@ -13069,7 +13132,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.127] Ready"
+"[AGONY HUB DEV V11.9.128] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13091,5 +13154,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.127 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.128 STARTUP ERROR]",err)
 end
