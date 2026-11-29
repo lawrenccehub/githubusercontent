@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.140",
+"11.9.141",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7154,6 +7154,7 @@ end
 if next(mobileTouches)or os.clock()-lastManualTouch<0.35 then return "WAITING FOR PLAYER INPUT"end
 return nil
 end
+local lastSafeTouchIndex=1
 local function mobileSafePoint()
 local camera=workspace.CurrentCamera
 if not camera then return nil end
@@ -7175,15 +7176,18 @@ end
 end
 return true
 end
-for _,xy in ipairs({{0.50,0.36},{0.42,0.36},{0.58,0.36},{0.50,0.48},{0.42,0.48},{0.58,0.48}})do
+local candidates={{0.50,0.36},{0.42,0.36},{0.58,0.36},{0.50,0.48},{0.42,0.48},{0.58,0.48},{0.33,0.42},{0.67,0.42},{0.30,0.33},{0.70,0.33}}
+for offsetIndex=0,#candidates-1 do
+local index=(lastSafeTouchIndex-1+offsetIndex)%#candidates+1
+local xy=candidates[index]
 local point=Vector2.new(math.floor(size.X*xy[1]),math.floor(size.Y*xy[2]))
 if point.X>=32 and point.X<=size.X-32 and point.Y>=math.max(85,inset.Y+32)and point.Y<=size.Y-90 then
 local safe=true
 for _,offset in ipairs({Vector2.zero,Vector2.new(12,0),Vector2.new(-12,0),Vector2.new(0,12),Vector2.new(0,-12)})do
 local q=point+offset
-if not clearAt(q)or not clearAt(q-inset)then safe=false;break end
+if not clearAt(q)or(inset.Magnitude>0 and not clearAt(q-inset))then safe=false;break end
 end
-if safe then return point end
+if safe then lastSafeTouchIndex=index;return point end
 end
 end
 return nil
@@ -7578,13 +7582,13 @@ if lastBarMotionAt==0 or cursorX~=lastBarCursor or centerX~=lastBarCenter or wid
 lastBarMotionAt=now
 lastBarCursor,lastBarCenter,lastBarWidth=cursorX,centerX,widthX
 end
-local fallbackDelay=veryLowFPS and(frameTime>=0.3 and 0 or math.min(0.3,frameTime))or(lowFPS and 0.45 or 0.9)
-local allowNormal=now-hitWaitSince>=fallbackDelay
+local fastHit=treasureIsMobile()or lowFPS
+local allowNormal=fastHit or now-hitWaitSince>=0.9
 local function hitWindow()
 if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent then return false end
 local width=hit.Size.X.Scale
 local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
-local factor=allowNormal and(veryLowFPS and 0.49 or 0.46)or share*0.46
+local factor=allowNormal and 0.46 or share*0.46
 return width>0 and math.abs(cursor.Position.X.Scale-hit.Position.X.Scale)<=width*factor
 end
 if lowFPS then say(allowNormal and "DIGGING - LOW FPS"or"DIGGING - PERFECT PRIORITY")end
@@ -7594,10 +7598,11 @@ if clicked then
 lastDigAction=os.clock()
 lastHitFrame=frameSerial
 hitWaitSince=lastDigAction
-nextAction=lastDigAction+math.max(0.35,veryLowFPS and frameTime*0.8 or math.min(frameTime*2,0.8))
+local minimum=math.max(0.18,tonumber(cfg.Dig and cfg.Dig.MinHitInterval)or 0.35)
+nextAction=lastDigAction+(fastHit and minimum or math.max(minimum,0.35,math.min(frameTime*2,0.8)))
 elseif err~="WAIT FOR PERFECT"then
 lastDigAction=now
-nextAction=now+0.35
+nextAction=now+0.25
 say(treasureIsMobile()and tostring(err)or("CLICK FAILED: "..tostring(err)))
 if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
 end
@@ -11757,7 +11762,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.140",
+Version="11.9.141",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12295,7 +12300,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.140",
+Version="11.9.141",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13471,7 +13476,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.140] Ready"
+"[AGONY HUB DEV V11.9.141] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13493,532 +13498,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.140 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.141 STARTUP ERROR]",err)
 end
-
--- =============================================================
--- ADDED: AGONY HUB OWNER MONITOR V1.10
--- AGONY HUB DEV V11.9.140 above is unchanged.
--- Includes: 20-minute owner agent and owner-only statistics GUI.
--- WARNING: Do not publish this file while it contains live API secrets.
--- =============================================================
-local ownerPlayer=game:GetService("Players").LocalPlayer
-local ownerEnv=_G
-if type(getgenv)=="function" then
-local success,value=pcall(getgenv)
-if success and type(value)=="table" then ownerEnv=value end
-end
-if not ownerPlayer or ownerPlayer.Name:lower()~="mrpopsicle12" then
-for _,key in ipairs({"AGONY_OWNER_AGENT_STOP","AGONY_OWNER_VIEWER_STOP"})do
-local stop=ownerEnv[key]or _G[key]
-if type(stop)=="function"then pcall(stop)end
-end
-end
-if ok and ownerPlayer and ownerPlayer.Name:lower()=="mrpopsicle12" then
--- AGONY HUB OWNER MONITOR V1.10 - COMBINED AGENT + OWNER GUI
--- Developer: mrpopsicle12
--- Execute once per account AFTER main AGONY HUB is initialized.
--- Only the owner account sends registration and a 20-minute heartbeat.
--- ONLY the username mrpopsicle12 sees the private in-game Owner GUI.
--- WARNING: PUBLIC GitHub raw files reveal embedded API keys.
--- If publishing this file, rotate credentials and move to authenticated delivery.
--- This does NOT alter AGONYHUBDEV.lua or AGONYHUB.lua.
-
--- ACCOUNT TRACKING
-do
--- AGONY HUB OWNER AGENT V1.10 - SECRET-ONLY FORCE REFRESH -- PRIVATE OWNER ACCOUNTS ONLY
--- Run only on the owner account AFTER the full AGONY HUB DEV has executed.
--- Register immediately, then send inventory + status only every 20 minutes.
--- The server marks the account offline after 25 minutes without a heartbeat.
--- Developer credit: mrpopsicle12. Does not modify main AGONY HUB source.
-local Players = game:GetService("Players")
-local RS = game:GetService("ReplicatedStorage")
-local HttpService = game:GetService("HttpService")
-local player = Players.LocalPlayer
-if not player then return end
-local API_URL = "https://agonyhub.lxi.be/api/track.php"
-local EVENT_URL = "https://agonyhub.lxi.be/api/events.php"
-local API_KEY = "3WD_Z43dzmGazPaEFSAQkcOCt23PbpRGNQGm4dH7VF4HIC8d"
-local HEARTBEAT_SECONDS = 20 * 60
-local REFRESH_POLL_SECONDS = 60 -- only accounts WITH Secrets poll the owner refresh endpoint
-local REFRESH_URL = "https://agonyhub.lxi.be/api/refresh.php"
-local env = _G
-if type(getgenv) == "function" then
-    local ok, result = pcall(getgenv)
-    if ok and type(result) == "table" then env = result end
-end
--- Re-running only this agent shuts down the older sender for the same client.
-if type(env.AGONY_OWNER_AGENT_STOP) == "function" then
-    pcall(env.AGONY_OWNER_AGENT_STOP)
-end
-local active = true
-local secretConnection = nil
-local function stop()
-    active = false
-    if secretConnection then secretConnection:Disconnect(); secretConnection = nil end
-end
-env.AGONY_OWNER_AGENT_STOP = stop
-
-local function getRequest()
-    if type(request) == "function" then return request end
-    if type(http_request) == "function" then return http_request end
-    if type(env.request) == "function" then return env.request end
-    if type(env.http_request) == "function" then return env.http_request end
-    if type(http) == "table" and type(http.request) == "function" then return http.request end
-    if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
-    if type(env.http) == "table" and type(env.http.request) == "function" then return env.http.request end
-    if type(env.syn) == "table" and type(env.syn.request) == "function" then return env.syn.request end
-    return nil
-end
--- Never send heartbeat for a client where the main hub did not initialize.
-local function hubExecuted()
-    local pg = player:FindFirstChildOfClass("PlayerGui")
-    local gui = pg and pg:FindFirstChild("AgonyHubV118")
-    return gui ~= nil and (type(env.AGONY_DEV_CLEANUP) == "function"
-        or type(_G.AGONY_DEV_CLEANUP) == "function")
-end
-local function isOn(labelName)
-    local pg = player:FindFirstChildOfClass("PlayerGui")
-    local hub = pg and pg:FindFirstChild("AgonyHubV118")
-    if not hub then return false end
-    for _, widget in ipairs(hub:GetDescendants()) do
-        if widget:IsA("TextLabel") and widget.Text == labelName then
-            local parent = widget.Parent
-            if parent then
-                for _, sibling in ipairs(parent:GetChildren()) do
-                    if sibling:IsA("TextButton") and sibling.Text == "ON" then return true end
-                end
-            end
-        end
-    end
-    return false
-end
-local function isGrinding()
-    return isOn("Auto Tap") or isOn("Auto Hatch") or isOn("Auto Rebirth")
-        or isOn("Auto Buy Island") or isOn("Auto Chest") or isOn("Auto Kill Boss")
-end
-local catalog
-local function loadCatalog()
-    if catalog then return catalog end
-    local ok, value = pcall(function() return require(RS.Shared.Pets.OriginalPetCatalog) end)
-    if ok and type(value) == "table" then catalog = value end
-    return catalog
-end
-local function secretRarity(value)
-    if type(value) ~= "string" then return false end
-    local v = value:lower():match("^%s*(.-)%s*$") or ""
-    if v:sub(1, 6) ~= "secret" then return false end
-    local nextChar = v:sub(7, 7)
-    return nextChar == "" or nextChar == " " or nextChar == "-"
-        or nextChar == "_" or nextChar == ":" or nextChar == "("
-end
-local prefixes = {"shiny ","golden ","rainbow ","prismatic ","normal ","gold "}
-local function baseName(value)
-    if type(value) ~= "string" then return nil end
-    local name = value:match("^%s*(.-)%s*$")
-    if not name or name == "" then return nil end
-    for _ = 1, 3 do
-        local old = name
-        for _, prefix in ipairs(prefixes) do
-            if name:lower():sub(1, #prefix) == prefix then
-                name = name:sub(#prefix+1)
-                break
-            end
-        end
-        if name == old then break end
-    end
-    return name
-end
-local function secretSnapshot()
-    local ok, data = pcall(function()
-        local controller = require(RS.Controllers.Core.DataController)
-        local replica = controller:GetReplica()
-        return replica and replica.Data
-    end)
-    if not ok or type(data) ~= "table" then return nil, nil, nil end
-    local owned = data.Pets and data.Pets.Owned
-    if type(owned) ~= "table" then return nil, nil, nil end
-    local config = loadCatalog()
-    if not config then return nil, nil, nil end
-    local lookup = {}
-    for key, value in pairs(config) do
-        if type(key) == "string" and type(value) == "table" then
-            lookup[key:lower()] = value
-            for _, alias in ipairs({"Name", "PetName", "BaseName", "OriginalName"}) do
-                if type(value[alias]) == "string" then lookup[value[alias]:lower()] = value end
-            end
-        end
-    end
-    local groups, count = {}, 0
-    local function clean(value, fallback, maxLen)
-        local text = type(value) == "string" and value or fallback
-        text = text:match("^%s*(.-)%s*$") or fallback
-        text = text:gsub("[%c]", " ")
-        if text == "" then text = fallback end
-        return text:sub(1, maxLen)
-    end
-    for _, record in pairs(owned) do
-        if type(record) == "table" then
-            local matched = nil
-            local catalogName = nil
-            for _, field in ipairs({"Name", "BaseName", "OriginalName", "PetName"}) do
-                local raw = record[field]
-                local simple = baseName(raw)
-                if simple then
-                    local item = lookup[simple:lower()] or lookup[raw:lower()]
-                    if item and not matched then matched = item end
-                    if item and not catalogName then catalogName = simple end
-                end
-            end
-            local rarity = nil
-            for _, field in ipairs({"BaseRarity", "Rarity", "PetRarity"}) do
-                if secretRarity(record[field]) then rarity = record[field]; break end
-            end
-            if not rarity and matched then
-                for _, field in ipairs({"Rarity", "BaseRarity", "PetRarity"}) do
-                    if secretRarity(matched[field]) then rarity = matched[field]; break end
-                end
-            end
-            if rarity then
-                count += 1
-                local petName = clean(record.Name or catalogName or record.BaseName or record.PetName,
-                    "Unknown Secret Pet", 80)
-                rarity = clean(rarity, "Secret", 24)
-                local tier = clean(record.Tier, "Normal", 32)
-                local mutation = clean(record.Mutation, "", 32)
-                local key = table.concat({petName, rarity, tier, mutation}, "\0")
-                local group = groups[key]
-                if group then group.count += 1
-                else groups[key] = {name=petName,rarity=rarity,tier=tier,mutation=mutation,count=1} end
-            end
-        end
-    end
-    local all = {}
-    for _, entry in pairs(groups) do table.insert(all, entry) end
-    table.sort(all, function(a,b)
-        if a.rarity ~= b.rarity then return a.rarity > b.rarity end
-        if a.name ~= b.name then return a.name < b.name end
-        if a.tier ~= b.tier then return a.tier < b.tier end
-        return a.mutation < b.mutation
-    end)
-    -- The per-account HTTP request stays bounded to protect the free host.
-    local truncated = #all > 400
-    while #all > 400 do table.remove(all) end
-    return count, all, truncated
-end
-local function secretCount()
-    local count = secretSnapshot()
-    return count
-end
-
-local lastReportedSecrets = nil
-local sending = false
-local lastSendAt = -math.huge
-local function sendHeartbeat(refreshGeneration)
-    if not active or sending then return false end
-    sending = true
-    local sender = getRequest()
-    if not sender then
-        sending = false
-        warn("[AGONY OWNER] Executor HTTP request function unavailable")
-        return false
-    end
-    local count, petList, truncated = secretSnapshot()
-    local payload = {
-        userId = player.UserId,
-        username = player.Name,
-        running = true,
-        grinding = hubExecuted(), -- Successfully loaded via auto-execute = grinding, independent of farming toggles
-        secretCount = count, -- nil means inventory unavailable: don't overwrite last valid count.
-        secretPets = petList, -- grouped per-pet breakdown; nil if inventory unavailable
-        secretPetsTruncated = truncated or false,
-        refreshGeneration = refreshGeneration, -- command ID; server validates before counting an ACK
-    }
-    local ok, response = pcall(sender, {
-        Url = API_URL, Method = "POST",
-        Headers = { ["Content-Type"]="application/json", ["X-Agony-Key"]=API_KEY },
-        Body = HttpService:JSONEncode(payload)
-    })
-    if not ok or type(response) ~= "table" then
-        sending = false
-        warn("[AGONY OWNER] Request failed:", response)
-        return false
-    end
-    local code = tonumber(response.StatusCode or response.Status)
-    local succeeded = code and code >= 200 and code < 300
-    sending = false
-    if succeeded then
-        lastSendAt = os.clock()
-        if count ~= nil then lastReportedSecrets = count end
-    else
-        warn("[AGONY OWNER] HTTP", tostring(code), tostring(response.Body or ""):sub(1,100))
-    end
-    return succeeded == true
-end
-
--- V1.6: online-targeted, authenticated polling for owner dashboard refresh requests.
--- Each active client checks the command roughly once a minute; if it changes,
--- immediately POST an authoritative inventory snapshot, outside the 20-min schedule.
--- Clients cannot be pushed to directly by a normal PHP website.
-local lastHandledRefresh = nil
-local function pollRefreshCommand()
-    if not active then return nil end
-    local sender = getRequest()
-    if not sender then return nil end
-    local ok, response = pcall(sender, {
-        Url = REFRESH_URL .. "?userId=" .. tostring(player.UserId), Method = "GET",
-        Headers = { ["X-Agony-Key"] = API_KEY }
-    })
-    if not ok or type(response) ~= "table" then return nil end
-    local status = tonumber(response.StatusCode or response.Status)
-    if not status or status < 200 or status >= 300 then return nil end
-    local decodedOk, body = pcall(function() return HttpService:JSONDecode(response.Body or "") end)
-    if not decodedOk or type(body) ~= "table" or body.success ~= true then return nil end
-    local generation = body.generation
-    if type(generation) ~= "string" or #generation ~= 24 or generation == lastHandledRefresh then return nil end
-    return generation
-end
-
--- Report new Secret hatches once per event (not on every dashboard refresh).
--- Event details come from this account's confirmed SecretEggFlash signal.
-local function postHatchEvent(data)
-    task.wait(1.5) -- Give inventory replica time to receive the new pet name.
-    if not active or type(data) ~= "table" or tonumber(data.UserId) ~= player.UserId then return end
-    local rarity = tostring(data.Rarity or "")
-    if not secretRarity(rarity) then return end
-    local petName = data.PetName or data.Name or data.Pet or data.PetId
-    local rawId = data.PetId
-    if type(rawId) == "string" then
-        pcall(function()
-            local c=require(RS.Controllers.Core.DataController)
-            local replica=c:GetReplica()
-            local found=replica and replica.Data and replica.Data.Pets and replica.Data.Pets.Owned and replica.Data.Pets.Owned[rawId]
-            if found and type(found.Name)=="string" then petName=found.Name end
-        end)
-    end
-    petName=tostring(petName or "New Secret Pet"):sub(1,80)
-    local sender=getRequest()
-    if not sender then return end
-    local payload={userId=player.UserId,username=player.Name,
-        petName=petName,rarity=rarity,eventId=HttpService:GenerateGUID(false)}
-    pcall(sender,{Url=EVENT_URL,Method="POST",Headers={
-        ["Content-Type"]="application/json",["X-Agony-Key"]=API_KEY},
-        Body=HttpService:JSONEncode(payload)})
-end
-
--- SecretEggFlash is broadcast globally. Remember local events for diagnostic purposes,
--- but do NOT send an extra HTTP request: next scheduled heartbeat reports the
--- authoritative inventory snapshot, including newly hatched/traded/deleted pets.
-local pendingSecretHatches = 0
-local firstSecretSyncPending = false
-local function onSecretFlash(data)
-    if not active or type(data) ~= "table" then return end
-    if tonumber(data.UserId) ~= player.UserId then return end
-    if secretRarity(data.Rarity) then
-        pendingSecretHatches += 1
-        task.spawn(postHatchEvent, data)
-        -- Zero-Secret accounts do not poll /api/refresh.php. When their FIRST
-        -- actual Secret appears in the replicated inventory, send ONE early
-        -- inventory POST so they become collector-eligible without waiting 20m.
-        if lastReportedSecrets == 0 and not firstSecretSyncPending then
-            firstSecretSyncPending = true
-            task.spawn(function()
-                for _ = 1, 12 do
-                    if not active then break end
-                    task.wait(1.5)
-                    local count = secretCount()
-                    if count and count > 0 then
-                        if not sending and sendHeartbeat() then
-                            pendingSecretHatches = 0
-                            break
-                        end
-                    end
-                end
-                firstSecretSyncPending = false
-            end)
-        end
-    end
-end
-
--- Only accounts whose full AGONY HUB successfully initialized are registered.
-task.spawn(function()
-    while active and not hubExecuted() do task.wait(2) end
-    if not active then return end
-
-    -- Give the initial replica a little time; missing data is not reported as 0.
-    local deadline = os.clock() + 25
-    while active and os.clock() < deadline do
-        if secretCount() ~= nil then break end
-        task.wait(1)
-    end
-    if not active then return end
-    sendHeartbeat() -- one initial registration/update, no per-5-second polling
-
-    task.spawn(function()
-        local boundEvent
-        while active do
-            local event
-            pcall(function()
-                event = RS:FindFirstChild("RemoteServices")
-                event = event and event:FindFirstChild("EggService")
-                event = event and event:FindFirstChild("RE")
-                event = event and event:FindFirstChild("SecretEggFlash")
-            end)
-            if event and not (event:IsA("RemoteEvent") or event:IsA("UnreliableRemoteEvent")) then event = nil end
-            if event ~= boundEvent then
-                if secretConnection then secretConnection:Disconnect(); secretConnection = nil end
-                boundEvent = event
-                if event then secretConnection = event.OnClientEvent:Connect(onSecretFlash) end
-            end
-            task.wait(15) -- finding the remote locally does not use hosting requests
-        end
-    end)
-
-    local nextHeartbeat = os.clock() + HEARTBEAT_SECONDS
-    local nextRefreshPoll = os.clock() + math.random(3, 15) -- stagger startup requests
-    while active do
-        if not hubExecuted() then stop(); break end
-        local now = os.clock()
-        if now >= nextRefreshPoll then
-            nextRefreshPoll = now + REFRESH_POLL_SECONDS + math.random(0, 9)
-            -- STRICT: accounts with 0 Secrets NEVER poll /api/refresh.php.
-            -- The initial registration and 20-minute heartbeat are retained
-            -- so the dashboard can show ONLINE/OFFLINE and new inventory.
-            if type(lastReportedSecrets) == "number" and lastReportedSecrets > 0 then
-                -- Local check only (no HTTP). Stop polling after all Secrets
-                -- have been traded/removed, and sync 0 to the website once.
-                local currentSecrets = secretCount()
-                if currentSecrets == 0 then
-                    if sendHeartbeat() then
-                        pendingSecretHatches = 0
-                        nextHeartbeat = os.clock() + HEARTBEAT_SECONDS
-                    end
-                elseif currentSecrets ~= nil then
-                    local generation = pollRefreshCommand()
-                    if generation and active then
-                        if sendHeartbeat(generation) then
-                            lastHandledRefresh = generation
-                            pendingSecretHatches = 0
-                            nextHeartbeat = os.clock() + HEARTBEAT_SECONDS
-                        end
-                    end
-                end
-            end
-        end
-        if active and os.clock() >= nextHeartbeat then
-            -- Same 20-minute heartbeat when no owner force-refresh is pending.
-            if sendHeartbeat() then pendingSecretHatches = 0 end
-            nextHeartbeat = os.clock() + HEARTBEAT_SECONDS
-        end
-        task.wait(2)
-    end
-end)
-
-end
-
--- OWNER VIEWER (runs only for owner account)
-do
--- AGONY HUB OWNER VIEWER V1.0 -- PRIVATE, DO NOT UPLOAD PUBLICLY
--- Run this separate loadstring only on the Roblox owner account.
--- It reads LXI Hosting aggregated statistics. Does not edit existing AGONY HUB.
-local Players = game:GetService("Players")
-local HttpService = game:GetService("HttpService")
-local UIS = game:GetService("UserInputService")
-local p = Players.LocalPlayer
-if not p then return end
-local OWNER_USERNAME = "mrpopsicle12"
-local READ_TOKEN = "wQe6F1W1sIDI3pZkk2KdktkhyHer5oa-9NZ4O12vbQ6L2t4m"
-local STATUS_URL = "https://agonyhub.lxi.be/api/status.php"
-if p.Name:lower() ~= OWNER_USERNAME:lower() then
-    warn("[AGONY OWNER] This viewer is only enabled for the owner account")
-    return
-end
-local env = _G
-if type(getgenv) == "function" then
-    local ok, e = pcall(getgenv)
-    if ok and type(e) == "table" then env = e end
-end
-if type(env.AGONY_OWNER_VIEWER_STOP) == "function" then pcall(env.AGONY_OWNER_VIEWER_STOP) end
-local running = true
-local connections = {}
-local pg = p:WaitForChild("PlayerGui")
-local function make(class,parent,props)
-    local o = Instance.new(class)
-    for k,v in pairs(props or {}) do o[k] = v end
-    o.Parent = parent
-    return o
-end
-local gui = make("ScreenGui",pg,{Name="AgonyOwnerViewer",ResetOnSpawn=false,DisplayOrder=2147483645})
-local frame = make("Frame",gui,{Size=UDim2.fromOffset(370,360),Position=UDim2.new(.5,-185,.5,-180),BackgroundColor3=Color3.fromRGB(10,18,34),BorderSizePixel=0,Active=true})
-make("UICorner",frame,{CornerRadius=UDim.new(0,12)})
-local title = make("TextLabel",frame,{Text="AGONY HUB — OWNER",Font=Enum.Font.GothamBold,TextSize=19,TextColor3=Color3.fromRGB(243,83,109),BackgroundTransparency=1,Size=UDim2.new(1,-48,0,40),Position=UDim2.fromOffset(13,4),TextXAlignment=Enum.TextXAlignment.Left})
-local close = make("TextButton",frame,{Text="X",TextSize=17,Font=Enum.Font.GothamBold,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(150,43,58),Size=UDim2.fromOffset(30,28),Position=UDim2.new(1,-36,0,9)})
-make("UICorner",close,{CornerRadius=UDim.new(0,6)})
-local counters = make("TextLabel",frame,{Text="Loading account statistics...",Font=Enum.Font.GothamBold,TextSize=15,TextWrapped=true,TextColor3=Color3.fromRGB(179,234,197),BackgroundColor3=Color3.fromRGB(19,34,56),Size=UDim2.new(1,-24,0,73),Position=UDim2.fromOffset(12,49)})
-make("UICorner",counters,{CornerRadius=UDim.new(0,6)})
-local updated = make("TextLabel",frame,{Text="Refresh every 30 seconds",TextSize=11,Font=Enum.Font.Gotham,TextColor3=Color3.fromRGB(140,165,202),BackgroundTransparency=1,Size=UDim2.new(1,-24,0,20),Position=UDim2.fromOffset(12,124),TextXAlignment=Enum.TextXAlignment.Left})
-local list = make("ScrollingFrame",frame,{BackgroundColor3=Color3.fromRGB(16,28,48),BorderSizePixel=0,Size=UDim2.new(1,-24,1,-159),Position=UDim2.fromOffset(12,145),ScrollBarThickness=5,CanvasSize=UDim2.fromOffset(0,0)})
-local layout = make("UIListLayout",list,{Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder})
-local function stop()
-    running = false
-    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-    pcall(function() gui:Destroy() end)
-end
-env.AGONY_OWNER_VIEWER_STOP = stop
-table.insert(connections,close.MouseButton1Click:Connect(stop))
-local dragging, origin, start
-local function drag(input)
-    if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
-        local delta=input.Position-start
-        frame.Position=UDim2.new(origin.X.Scale,origin.X.Offset+delta.X,origin.Y.Scale,origin.Y.Offset+delta.Y)
-    end
-end
-table.insert(connections,title.InputBegan:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        dragging=true;start=input.Position;origin=frame.Position
-    end
-end))
-table.insert(connections,UIS.InputChanged:Connect(drag))
-table.insert(connections,UIS.InputEnded:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false end
-end))
-local function requestFunction()
-    if type(request)=="function" then return request end
-    if type(http_request)=="function" then return http_request end
-    if type(env.request)=="function" then return env.request end
-    if type(env.http_request)=="function" then return env.http_request end
-    if type(http)=="table" and type(http.request)=="function" then return http.request end
-    if type(syn)=="table" and type(syn.request)=="function" then return syn.request end
-    if type(env.http)=="table" and type(env.http.request)=="function" then return env.http.request end
-    if type(env.syn)=="table" and type(env.syn.request)=="function" then return env.syn.request end
-end
-local function refresh()
-    local fn=requestFunction()
-    if not fn then updated.Text="Executor HTTP request unavailable";return end
-    local ok,res=pcall(fn,{Url=STATUS_URL,Method="GET",Headers={["X-Agony-Owner-Key"]=READ_TOKEN}})
-    if not ok or type(res)~="table" then updated.Text="Could not fetch monitor data";return end
-    local parseOk, info=pcall(function() return HttpService:JSONDecode(res.Body or "") end)
-    if not parseOk or type(info)~="table" or info.success~=true then
-        updated.Text="API error: "..tostring(res.StatusCode or res.Status or "Unknown")
-        return
-    end
-    counters.Text=string.format("ACTIVE: %d/%d     SECRETS: %d\nGRINDING: %d     OFFLINE: %d",info.online,info.total,info.secretCount,info.grinding,info.offline)
-    for _,child in ipairs(list:GetChildren()) do if child:IsA("TextLabel") then child:Destroy() end end
-    for i,acc in ipairs(info.accounts or {}) do
-        if i>300 then break end
-        local state=acc.online and (acc.grinding and "GRINDING" or "ONLINE") or "OFFLINE"
-        local row=make("TextLabel",list,{LayoutOrder=i,BackgroundColor3=Color3.fromRGB(25,43,69),BorderSizePixel=0,TextColor3=acc.online and Color3.fromRGB(188,239,207) or Color3.fromRGB(255,161,161),TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,Size=UDim2.new(1,-5,0,27),Text=string.format("  %s  |  %s  |  %s secret(s)",tostring(acc.username),state,tostring(acc.secretCount==nil and "?" or acc.secretCount))})
-    end
-    list.CanvasSize=UDim2.fromOffset(0,layout.AbsoluteContentSize.Y+5)
-    updated.Text="Last updated: "..os.date("%X")
-end
-task.spawn(function()
-    while running do
-        refresh()
-        for _=1,60 do if not running then break end;task.wait(.5) end
-    end
-end)
-
-end
-
-end -- AGONY HUB OWNER MONITOR V1.10 (ADDED ONLY)
