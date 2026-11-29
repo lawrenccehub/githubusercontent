@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.143",
+"11.9.144",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7602,9 +7602,9 @@ end
 local sampleAt=os.clock()
 local targetChanged=observedCenter==nil or math.abs(centerX-observedCenter)>0.0001 or math.abs(widthX-observedWidth)>0.0001
 if targetChanged then
+local initial=observedCenter==nil
 observedCenter,observedWidth=centerX,widthX
-targetChangedAt=sampleAt
-resetMotion()
+targetChangedAt=initial and sampleAt-0.12 or sampleAt
 end
 if motion.frame~=frameSerial then
 local previous=motion.position
@@ -7612,7 +7612,7 @@ local dt=sampleAt-(motion.at or sampleAt)
 local delta=previous and cursorX-previous or 0
 local velocity=dt>0 and delta/dt or 0
 local priorVelocity=motion.velocity
-motion.reliable=previous~=nil and dt>=0.002 and dt<=0.18 and math.abs(delta)>0.00001 and math.abs(velocity)<=12 and priorVelocity~=nil and velocity*priorVelocity>0 and math.abs(velocity-priorVelocity)<=math.max(0.15,math.abs(velocity)*0.35)
+motion.reliable=previous~=nil and dt>=0.002 and dt<=0.30 and math.abs(delta)>0.00001 and math.abs(velocity)<=12 and priorVelocity~=nil and velocity*priorVelocity>0 and math.abs(velocity-priorVelocity)<=math.max(0.15,math.abs(velocity)*0.35)
 motion.uncertainty=priorVelocity and math.abs(velocity-priorVelocity) or math.abs(velocity)
 motion.velocity=velocity
 motion.position,motion.at,motion.frame=cursorX,sampleAt,frameSerial
@@ -7622,40 +7622,32 @@ local age=sampleAt-(motion.sentAt or lastDigAction)
 if targetChanged and age>=0.12 then
 motion.roundChanged=true
 end
-if motion.roundChanged and sampleAt-targetChangedAt>=0.13 or age>=math.max(0.8,math.min(frameTime*2,3)) and math.abs(cursorX-sentCursor)>0.0001 then
+if motion.roundChanged and sampleAt-targetChangedAt>=0.04 or age>=math.max(0.45,math.min(frameTime*1.2,1.8)) and math.abs(cursorX-sentCursor)>0.0001 then
 sentCursor,sentCenter,sentWidth=nil,nil,nil
 motion.roundChanged=false
 end
 end
-local fastHit=treasureIsMobile()or lowFPS
-local allowNormal=fastHit or sampleAt-hitWaitSince>=0.6
-local function smartWindow(position,center,width,age,velocity,uncertainty,reliable,mobile,dt,normal,share)
-if width<=0 or age<0 or age>math.min(0.035,math.max(0.008,dt*0.7))then return false end
-local lead=mobile and 0.025 or 0.012
-local horizon=age+lead
-local radius=width*(normal and 0.38 or share*0.42)
-local projected=position
-local margin
+local mobile=treasureIsMobile()
+local function smartWindow(position,center,width,age,velocity,uncertainty,reliable,mobile,dt)
+if width<=0 or age<0 or age>math.min(0.075,math.max(0.014,dt*0.85))then return false end
+local distance=math.abs(position-center)
+if distance>width*0.40 then return false end
 if reliable then
-projected=position+velocity*horizon
-margin=math.max(width*0.035,uncertainty*horizon+math.abs(velocity)*(mobile and 0.012 or 0.006))
-if projected<0 or projected>1 then return false end
-else
-radius=math.min(radius,width*0.15)
-margin=width*0.045+math.abs(velocity)*horizon
+local horizon=age+(mobile and 0.018 or 0.010)
+local projected=position+velocity*horizon
+local margin=math.max(width*0.025,math.min(uncertainty*horizon,width*0.10)+math.abs(velocity)*(mobile and 0.008 or 0.004))
+return projected>=0 and projected<=1 and math.abs(projected-center)+margin<=width*0.45
 end
-return math.abs(position-center)<=width*0.36 and math.abs(projected-center)+margin<=radius
+return age<=math.min(0.035,math.max(0.012,dt*0.8)) and distance<=width*0.30
 end
 local function hitWindow()
 if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent or sentCursor~=nil or os.clock()<nextAction then return false end
 local currentTime=os.clock()
-if frameSerial==lastHitFrame or motion.frame~=frameSerial or currentTime-targetChangedAt<0.13 then return false end
+if frameSerial==lastHitFrame or motion.frame~=frameSerial or currentTime-targetChangedAt<0.04 then return false end
 local position,center,width=cursor.Position.X.Scale,hit.Position.X.Scale,hit.Size.X.Scale
 if math.abs(center-observedCenter)>0.0001 or math.abs(width-observedWidth)>0.0001 or math.abs(position-motion.position)>0.0001 then return false end
-local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
-return smartWindow(position,center,width,math.max(currentTime-motion.at,currentTime-lastFrameAt),motion.velocity or 0,motion.uncertainty or 0,motion.reliable,treasureIsMobile(),frameTime,allowNormal,share)
+return smartWindow(position,center,width,math.max(currentTime-motion.at,currentTime-lastFrameAt),motion.velocity or 0,motion.uncertainty or 0,motion.reliable,mobile,frameTime)
 end
-if lowFPS then say(allowNormal and "DIGGING - LOW FPS"or"DIGGING - PERFECT PRIORITY")end
 if frameSerial~=lastHitFrame and hitWindow()then
 local clicked,err=nativeClick(hitWindow)
 if clicked then
@@ -7665,7 +7657,7 @@ motion.sentAt,motion.roundChanged=lastDigAction,false
 lastHitFrame=frameSerial
 hitWaitSince=lastDigAction
 local minimum=math.max(0.18,tonumber(cfg.Dig and cfg.Dig.MinHitInterval)or 0.35)
-nextAction=lastDigAction+(fastHit and minimum or math.max(minimum,0.35,math.min(frameTime*2,0.8)))
+nextAction=lastDigAction+minimum
 elseif err~="WAIT FOR PERFECT"then
 lastDigAction=now
 nextAction=now+0.25
@@ -11830,7 +11822,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.143",
+Version="11.9.144",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12368,7 +12360,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.143",
+Version="11.9.144",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13544,7 +13536,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.143] Ready"
+"[AGONY HUB DEV V11.9.144] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13566,5 +13558,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.143 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.144 STARTUP ERROR]",err)
 end
