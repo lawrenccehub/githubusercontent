@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.135",
+"11.9.137",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7099,6 +7099,28 @@ local lastManualTouch=-math.huge
 local autoTouchPoint,autoTouchUntil=nil,0
 local touchFault=false
 local treasureTouchId=938513
+local mobileCursorHidden=false
+local function treasureIsMobile()
+local okPlatform,platform=pcall(function()return UIS:GetPlatform()end)
+if okPlatform and platform then
+if platform==Enum.Platform.Android or platform==Enum.Platform.IOS then return true end
+local platformName=tostring(platform)
+if platformName:find("Android",1,true)or platformName:find("IOS",1,true)or platformName:find("iOS",1,true)then return true end
+end
+if UIS.TouchEnabled and(not UIS.KeyboardEnabled or not UIS.MouseEnabled)then return true end
+if UIS.TouchEnabled and not UIS.GamepadEnabled then return true end
+return false
+end
+local function updateTreasureCursor()
+local wantHide=enabled and treasureIsMobile()
+if wantHide and not mobileCursorHidden then
+pcall(function()UIS.MouseIconEnabled=false end)
+mobileCursorHidden=true
+elseif(not wantHide)and mobileCursorHidden then
+pcall(function()UIS.MouseIconEnabled=true end)
+mobileCursorHidden=false
+end
+end
 local function ownTouch(input)
 if not autoTouchPoint or os.clock()>autoTouchUntil then return false end
 local pos=input.Position
@@ -7120,7 +7142,7 @@ table.clear(mobileTouches)
 lastManualTouch=os.clock()
 end)
 local function mobilePause()
-if not UIS.TouchEnabled then return nil end
+if not treasureIsMobile() then return nil end
 if touchFault then return "TOUCH INPUT ERROR - REJOIN"end
 if UIS:GetFocusedTextBox()then return "WAITING FOR TEXT INPUT"end
 if screen.Enabled and window.Visible then return "CLOSE HUB TO DIG"end
@@ -7188,7 +7210,7 @@ end
 return true
 end
 local function nativeClick(check)
-if UIS.TouchEnabled then return mobileTap(check)end
+if treasureIsMobile() then return mobileTap(check)end
 if UIS:GetFocusedTextBox()then return false,"TEXT INPUT ACTIVE"end
 local camera=workspace.CurrentCamera
 if not camera then return false,"CAMERA NOT READY"end
@@ -7266,6 +7288,7 @@ ownDig=false
 if ownedMovement then ownedMovement=false;busyMovement=false end
 end
 local function reset()
+updateTreasureCursor()
 originWorld,originPosition=nil,nil
 pendingChestPoint,pendingChestAt=nil,0
 chestAt,returning,mapPendingUntil=nil,false,0
@@ -7549,7 +7572,7 @@ nextAction=lastDigAction+math.max(0.35,veryLowFPS and frameTime*0.8 or math.min(
 elseif err~="WAIT FOR PERFECT"then
 lastDigAction=now
 nextAction=now+0.35
-say(UIS.TouchEnabled and tostring(err)or("CLICK FAILED: "..tostring(err)))
+say(treasureIsMobile()and tostring(err)or("CLICK FAILED: "..tostring(err)))
 if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
 end
 end
@@ -7605,7 +7628,7 @@ local paused=mobilePause()
 if paused then say(paused);return 0.2 end
 say("STARTING DIG")
 local ok,err=nativeClick()
-if UIS.TouchEnabled and not ok then
+if treasureIsMobile() and not ok then
 say(tostring(err))
 nextAction=os.clock()+0.4
 return 0.2
@@ -7632,10 +7655,11 @@ return 0.1
 end
 settingsUI.setTreasure=toggle(row,function(v)
 enabled=v
+updateTreasureCursor()
 if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
 end)
 settingsUI.treasureIsOn=function()return enabled end
-settingsUI.treasureShutdown=function()enabled=false;release(true);reset()end
+settingsUI.treasureShutdown=function()enabled=false;updateTreasureCursor();release(true);reset()end
 say("OFF")
 task.spawn(function()
 while alive do
@@ -11644,6 +11668,7 @@ local autoLoad=false
 local setAutoload
 local restoringConfig=false
 local autoLoadReady=false
+local manualConfigStarted=false
 local localMetaBackup="AgonyHub_Configs/_autoload_"..tostring(player.UserId)..".json"
 local localConfigBackup=folder.."/_autoload_snapshot.json"
 local function cleanName(str)
@@ -11687,7 +11712,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.135",
+Version="11.9.137",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -11822,19 +11847,33 @@ end
 if settingsUI.applyEnchantConfig then
 pcall(settingsUI.applyEnchantConfig,type(data.Enchant)=="table"and data.Enchant or{})
 end
-settingsUI.setTreasure(data.AutoTreasure==true)
 return true
 end
 local function applyData(data)
 local earlier=restoringConfig
 restoringConfig=true
 local ok,applied=pcall(applyDataCore,data)
+local treasureOK,treasureError=pcall(function()
+if type(data)~="table"then return end
+local desired=data.AutoTreasure==true
+settingsUI.setTreasure(desired)
+if settingsUI.treasureIsOn()~=desired then error("AUTO TREASURE APPLY MISMATCH")end
+end)
 restoringConfig=earlier
+if not treasureOK then error(treasureError)end
 if not ok then error(applied)end
 if applied==true and type(configStateChanged)=="function"then
 configStateChanged()
 end
 return applied
+end
+local function beginManualConfig()
+local deadline=os.clock()+12
+while restoringConfig and alive and os.clock()<deadline do task.wait(0.05)end
+if restoringConfig or not alive then return false end
+manualConfigStarted=true
+autoLoadReady=true
+return true
 end
 do
 local keyOrder={"best","tap","chest","quest","rebirth","boss"}
@@ -12203,7 +12242,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.135",
+Version="11.9.137",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -12303,7 +12342,9 @@ local ok,data=pcall(function()
 return Http:JSONDecode(readfile(folder.."/"..name..".json"))
 end)
 if ok and type(data)=="table"then
+if not beginManualConfig()then notice(loadButton,"TRY AGAIN");return end
 local okApply,applied=pcall(applyData,data)
+if not okApply then consoleWarn("[AGONY CONFIG] Load error:",tostring(applied))end
 notice(loadButton,(okApply and applied==true)and"LOADED"or"ERROR")
 else
 notice(loadButton,"NOT FOUND")
@@ -12319,6 +12360,7 @@ notice(settingsUI.resetConfigButton,"CONFIRM")
 return
 end
 resetArmedUntil=0
+if not beginManualConfig()then notice(settingsUI.resetConfigButton,"TRY AGAIN");return end
 applyingPastedConfig=true
 local ok,result=pcall(function()
 setAutoload(false)
@@ -12331,9 +12373,16 @@ if ok and result==true then settingsUI.pasteBox.Text=""end
 notice(settingsUI.resetConfigButton,ok and result==true and"RESET DONE"or"RESET ERROR")
 end)
 local function applySharedConfig(data)
+if not beginManualConfig()then notice(settingsUI.applyCodeButton,"TRY AGAIN");return end
 local ok,applied=pcall(applyData,data)
 if not ok or applied~=true then
+consoleWarn("[AGONY CONFIG] Apply error:",tostring(applied))
 notice(settingsUI.applyCodeButton,"APPLY ERROR")
+return
+end
+if settingsUI.treasureIsOn()~=(data.AutoTreasure==true)then
+consoleWarn("[AGONY CONFIG] Auto Treasure mismatch after import")
+notice(settingsUI.applyCodeButton,"TREASURE ERROR")
 return
 end
 local saved,result=settingsUI.saveCurrentConfig()
@@ -12375,7 +12424,7 @@ end
 end
 end)
 task.defer(function()
-if not hasFile or not ensureFolder()then
+if manualConfigStarted or not hasFile or not ensureFolder()then
 autoLoadReady=true
 return
 end
@@ -12387,7 +12436,7 @@ end)
 return ok and type(obj)=="table"and obj or nil
 end
 local meta=readJson(folder.."/_meta.json")or readJson(localMetaBackup)
-if type(meta)~="table"then
+if manualConfigStarted or type(meta)~="table"then
 autoLoadReady=true
 return
 end
@@ -13365,7 +13414,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.135] Ready"
+"[AGONY HUB DEV V11.9.137] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13387,12 +13436,12 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.135 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.137 STARTUP ERROR]",err)
 end
 
 -- =============================================================
 -- ADDED: AGONY HUB OWNER MONITOR V1.10
--- AGONY HUB DEV V11.9.135 above is unchanged.
+-- AGONY HUB DEV V11.9.137 above is unchanged.
 -- Includes: 20-minute owner agent and owner-only statistics GUI.
 -- WARNING: Do not publish this file while it contains live API secrets.
 -- =============================================================
