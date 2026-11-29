@@ -22,6 +22,8 @@ local CONFIG = {
     RetryDelay = 0.25,
     SafeZone = CFrame.new(1196.72034, 67.0762939, -372.415588, -1, 0, 0, 0, 1, 0, 0, 0, -1),
     SafeZoneHeightOffset = 0,
+    ReturnDepth = 12,
+    MinimumWorldClearance = 25,
     TreadmillSearchInterval = 1,
     TreadmillSeatOffset = 2.5,
     TreadmillArrivalRadius = 1.5,
@@ -75,13 +77,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V28] " .. tostring(message))
+    print("[AGONY Farm V30] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V28] " .. tostring(message))
+        warn("[AGONY Farm V30] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -412,12 +414,39 @@ local function returnToSafeZone()
         return true
     end
     if (hrp.Position - target.Position).Magnitude > CONFIG.MoveTolerance then
-        local reached, reason = tweenTo(target, observeCarry)
-        if not running or root() ~= hrp then return end
-        if not reached and reason ~= "carry_cleared" then
-            publish("Return incomplete")
-            report("position", "Return movement interrupted; no final position snap applied.")
-            return
+        local origin=hrp.Position
+        local floorY=math.min(origin.Y,target.Position.Y)
+        local stage=stageFolder()
+        local area=stage and stage.Parent and stage.Parent:FindFirstChild("Area")
+        if area and area:IsA("BasePart") then floorY=math.min(floorY,area.Position.Y-area.Size.Y*0.5) end
+        if safe and safe:IsA("BasePart") then floorY=math.min(floorY,safe.Position.Y-safe.Size.Y*0.5) end
+        local lowerY=floorY-CONFIG.ReturnDepth
+        local route={}
+        if lowerY>workspace.FallenPartsDestroyHeight+CONFIG.MinimumWorldClearance then
+            table.insert(route,{CFrame.new(origin.X,lowerY,origin.Z),"Descending"})
+            table.insert(route,{CFrame.new(target.Position.X,lowerY,target.Position.Z),"Returning below map"})
+            table.insert(route,{target,"Ascending to SafeZone"})
+        else
+            report("return_depth","Below-map route too close to world fall limit; using normal return.")
+            table.insert(route,{target,"Returning to SafeZone"})
+        end
+        for _,step in ipairs(route) do
+            local proceed, reason=observeCarry()
+            if not proceed then
+                if reason=="carry_cleared" then break end
+                publish("Return interrupted")
+                return
+            end
+            if not running or root()~=hrp then return end
+            publish(step[2])
+            local reached, moveReason=tweenTo(step[1],observeCarry)
+            if not running or root()~=hrp then return end
+            if moveReason=="carry_cleared" then break end
+            if not reached then
+                publish("Return incomplete")
+                report("position","Return movement interrupted; no final position snap applied.")
+                return
+            end
         end
     end
     if clearedDistance == nil then
@@ -2207,7 +2236,19 @@ local function addRecoveredFeatures(Hub)
         status(key,success(ok,result) and "Success" or (not ok and "Unavailable / refused" or "Not confirmed"))
         return ok,result
     end
+    local weatherOnly=false
+    local weatherChoice="Any active weather"
+    local function activeWeather()
+        local cfg=config("MutationEventConfig")
+        if not cfg or type(cfg.GetActive)~="function" then return nil end
+        local ok,value=pcall(cfg.GetActive)
+        if ok and type(value)=="string" and value~="" then return value end
+    end
     local function autoOpen()
+        if weatherOnly then
+            local weather=activeWeather()
+            if not weather or (weatherChoice~="Any active weather" and weatherChoice~=weather) then status("open","Waiting for selected weather");return end
+        end
         local inventory=data("Inventory")
         local cfg=config("PacksConfig")
         if type(inventory)~="table" or type(inventory.Packs)~="table" or not cfg or type(cfg.IsCharacter)~="function" then status("open","Inventory not ready");return end
@@ -2246,6 +2287,139 @@ local function addRecoveredFeatures(Hub)
         if carrying()~=false or isTraining() or running then status("rebirth","Waiting for idle");return end
         request("rebirth","Rebirth","Request")
     end
+    local skip={}
+    local function optionList(cfg,field,first)
+        local values={first}
+        if cfg and type(cfg[field])=="table" then
+            for _,value in ipairs(cfg[field]) do
+                if type(value)=="string" then table.insert(values,value) end
+            end
+        end
+        return values
+    end
+    local function shopStep(kind)
+        local buy,equip=kind.."buy",kind.."equip"
+        if not enabled[buy] and not enabled[equip] then return end
+        local aura=kind=="aura"
+        local group=aura and "Auras" or "Coaches"
+        local cfg=config(aura and "AurasConfig" or "CoachConfig")
+        local state=data(group)
+        local cash=num("Cash")
+        local entries=cfg and (aura and cfg.Ordered or cfg.Coaches)
+        local function note(value)
+            if enabled[buy] then status(buy,value) end
+            if enabled[equip] then status(equip,value) end
+        end
+        if type(entries)~="table" or type(state)~="table" or type(state.Owned)~="table" or not cash then note("Data not ready");return end
+        local util,window
+        if not aura then
+            local shared=RS:FindFirstChild("Shared")
+            util=moduleAt(shared and shared:FindFirstChild("Utilities"),"CoachUtil")
+            if not util or type(util.GetWindow)~="function" or type(util.GetRemaining)~="function" or type(util.Get)~="function" then note("Coach stock unavailable");return end
+            local ok,value=pcall(util.GetWindow,workspace:GetServerTimeNow())
+            if not ok or value==nil then note("Coach window unavailable");return end
+            window=value
+        end
+        local bestOwned,bestOwnedMult,bestBuy,bestBuyMult=nil,0,nil,0
+        for _,entry in pairs(entries) do
+            if type(entry)=="table" and type(entry.Id)=="string" then
+                local id=entry.Id
+                local mult=aura and tonumber(entry.SpeedMultiplier) or (tonumber(entry.Boost) and 1+tonumber(entry.Boost))
+                if not aura and type(util.GetEntryMultiplier)=="function" then
+                    local ok,record=pcall(util.Get,id)
+                    if ok and type(record)=="table" then
+                        local good,m=pcall(util.GetEntryMultiplier,record)
+                        if good and tonumber(m) then mult=tonumber(m) end
+                    end
+                end
+                local owns=state.Owned[id]==true or (not aura and (tonumber(state.Owned[id]) or 0)>0)
+                if mult and owns and mult>bestOwnedMult then bestOwned,bestOwnedMult=id,mult end
+                local price=tonumber(entry.CashPrice or entry.Price or entry.Cost)
+                if mult and not owns and price and price>=0 and price<=cash and not entry.DungeonOnly and not entry.Limited and not entry.Featured and os.clock()>=(skip[group..id] or 0) then
+                    local available=true
+                    if not aura then
+                        local ok,record=pcall(util.Get,id)
+                        local good,left=pcall(util.GetRemaining,state,ok and type(record)=="table" and record or entry,window)
+                        available=good and tonumber(left)~=nil and tonumber(left)>0
+                    end
+                    if available and mult>bestBuyMult then bestBuy,bestBuyMult=id,mult end
+                end
+            end
+        end
+        if enabled[buy] then
+            if upgradeRequested and aura then status(buy,"Upgrade All active")
+            elseif bestBuy and bestBuyMult>bestOwnedMult then
+                local ok,result=request(buy,group,"Purchase",bestBuy)
+                skip[group..bestBuy]=os.clock()+(success(ok,result) and 15 or 120)
+                return
+            else status(buy,"No affordable better option") end
+        end
+        if enabled[equip] then
+            if not bestOwned then status(equip,"No owned option")
+            elseif tostring(state.Equipped or "")==bestOwned then status(equip,"Best equipped")
+            elseif os.clock()>=(skip[group.."equip"..bestOwned] or 0) then
+                local ok,result=request(equip,group,"Equip",bestOwned)
+                skip[group.."equip"..bestOwned]=os.clock()+(success(ok,result) and 10 or 60)
+            end
+        end
+    end
+    local rollId={grade="",trait=""}
+    local rollTarget={grade="Select target",trait="Select target"}
+    local rollLimit={grade=10,trait=10}
+    local rollCount={grade=0,trait=0}
+    local rollToggle={}
+    local rollNext={}
+    local function stopRoll(key,message)
+        enabled[key]=false
+        if rollToggle[key] then rollToggle[key](false) end
+        status(key,message)
+    end
+    local function rollStep(key)
+        if os.clock()<(rollNext[key] or 0) then return end
+        local grade=key=="grade"
+        local cfg=config(grade and "GradeConfig" or "TraitConfig")
+        local packsCfg=config("PacksConfig")
+        local inventory=data("Inventory")
+        if not cfg or type(cfg.Order)~="table" or not packsCfg or type(packsCfg.IsCharacter)~="function" or type(inventory)~="table" or type(inventory.Packs)~="table" then status(key,"Data not ready");return end
+        local id,target=rollId[key],rollTarget[key]
+        local targetRank=table.find(cfg.Order,target)
+        if id=="" or not targetRank then stopRoll(key,"Choose unit ID and target");return end
+        local record
+        for _,item in pairs(inventory.Packs) do
+            if type(item)=="table" and item.Id==id then record=item;break end
+        end
+        if not record or record.Locked==true then stopRoll(key,"Unit missing or locked");return end
+        local good,isUnit=pcall(packsCfg.IsCharacter,record)
+        if not good or not isUnit then stopRoll(key,"Not a confirmed unit");return end
+        local field=grade and "Grade" or "Trait"
+        local function reached(value)
+            if grade then return (table.find(cfg.Order,value) or 0)>=targetRank end
+            return value==target
+        end
+        if reached(record[field]) then stopRoll(key,"Target reached");return end
+        if rollCount[key]>=rollLimit[key] then stopRoll(key,"Roll limit reached");return end
+        local balance=num(cfg.DataName or (grade and "Gems" or "TraitRerolls"))
+        local cost=tonumber(cfg.RollCost) or (grade and 100 or 1)
+        if not balance or balance<cost then stopRoll(key,"Insufficient currency");return end
+        rollCount[key]+=1
+        local ok,result=request(key,grade and "Grades" or "Traits","Roll",id)
+        if not success(ok,result) then stopRoll(key,"Roll not confirmed; stopped");return end
+        if reached(result[field]) then stopRoll(key,"Target reached: "..tostring(result[field]));return end
+        status(key,tostring(result[field] or "Roll confirmed").." | "..rollCount[key].."/"..rollLimit[key])
+        rollNext[key]=os.clock()+3
+    end
+    local function addRoll(key,title,cfgName)
+        Hub:Section("Progress",title.." (uses currency)",false)
+        Hub:Textbox("Progress",title.." Unit ID","Exact unit ID","",function(value) rollId[key]=value:match("^%s*(.-)%s*$") or "" end)
+        Hub:Dropdown("Progress",title.." Target",optionList(config(cfgName),"Order","Select target"),"Select target",function(value) rollTarget[key]=value end)
+        Hub:Textbox("Progress",title.." Max Rolls","1-100",10,function(value) rollLimit[key]=math.clamp(math.floor(tonumber(value) or 10),1,100) end)
+        rollToggle[key]=Hub:Toggle("Progress","Auto "..title,false,function(value)
+            enabled[key]=value
+            if value then rollCount[key]=0;rollNext[key]=0 end
+            status(key,value and "Waiting" or "Idle")
+        end)
+        labels[key]=Hub:Label("Progress",title.." Status","Idle")
+    end
     local function restoreEffects()
         for object,old in pairs(effects) do if object.Parent then pcall(function() object.Enabled=old end) end end
         table.clear(effects)
@@ -2258,6 +2432,17 @@ local function addRecoveredFeatures(Hub)
     Hub:Section("Packs","Pack opening",false)
     add("Packs","open","Auto Open")
     Hub:Label("Packs","Opening mode","Mature packs on own plot")
+    local weatherOptions={"Any active weather"}
+    local eventCfg=config("MutationEventConfig")
+    if eventCfg and type(eventCfg.Events)=="table" then
+        local names={}
+        for name in pairs(eventCfg.Events) do if type(name)=="string" then table.insert(names,name) end end
+        table.sort(names)
+        for _,name in ipairs(names) do table.insert(weatherOptions,name) end
+    end
+    Hub:Toggle("Packs","Open During Weather Only",false,function(value) weatherOnly=value end)
+    Hub:Dropdown("Packs","Opening Weather",weatherOptions,weatherOptions[1],function(value) weatherChoice=value end)
+    local weatherLabel=Hub:Label("Packs","Active Weather","None / unavailable")
     Hub:Section("Progress","Individual upgrades",false)
     add("Progress","base","Auto Base Upgrade")
     add("Progress","luck","Auto Luck Upgrade")
@@ -2266,6 +2451,13 @@ local function addRecoveredFeatures(Hub)
     add("Progress","rebirth","Auto Rebirth")
     Hub:Section("Progress","Gear",false)
     add("Progress","gear","Equip Best Gears")
+    Hub:Section("Progress","Aura and Coach",false)
+    add("Progress","aurabuy","Auto Buy Aura")
+    add("Progress","auraequip","Auto Equip Aura")
+    add("Progress","coachbuy","Auto Buy Coach")
+    add("Progress","coachequip","Auto Equip Coach")
+    addRoll("grade","Grade","GradeConfig")
+    addRoll("trait","Trait","TraitConfig")
     Hub:Section("Settings","Visuals",false)
     Hub:Toggle("Settings","Reduce Visual Effects",false,function(value) enabled.graphics=value;if not value then restoreEffects() end end)
     Hub:Toggle("Settings","No Camera Shake",false,function(value)
@@ -2279,7 +2471,9 @@ local function addRecoveredFeatures(Hub)
         {"base",5,function() paidUpgrade("base","BaseUpgradeConfig","GetPriceForNextLevel","BaseUpgradeLevel","BaseUpgrade","Purchase",{}) end},
         {"luck",5,function() paidUpgrade("luck","LuckMachineConfig","GetPrice","HatchLuckLevel","LuckMachine","Upgrade","One") end},
         {"tread",5,function() if not isTraining() then status("tread","Train on own treadmill");return end;paidUpgrade("tread","TreadmillConfig","GetPriceForNextLevel","TreadmillLevel","Treadmill","Upgrade",{}) end},
-        {"rebirth",10,rebirth}
+        {"rebirth",10,rebirth},
+        {"grade",3,function() rollStep("grade") end},
+        {"trait",3,function() rollStep("trait") end}
     }
     task.spawn(function()
         local due={}
@@ -2295,6 +2489,14 @@ local function addRecoveredFeatures(Hub)
                     end
                 end
             end
+            for _,kind in ipairs({"aura","coach"}) do
+                if (enabled[kind.."buy"] or enabled[kind.."equip"]) and not disposed and now>=(due[kind] or 0) then
+                    due[kind]=now+5
+                    local ok,err=pcall(shopStep,kind)
+                    if not ok then report("shop_"..kind,err) end
+                end
+            end
+            setStatus(weatherLabel,activeWeather() or "None / unavailable")
             if enabled.graphics and not disposed then
                 for _,object in ipairs(workspace:GetDescendants()) do
                     if disposed or not enabled.graphics then break end
@@ -2402,4 +2604,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V28 ready. All automation OFF by default.")
+print("[AGONY HUB] V30 ready. All automation OFF by default.")
