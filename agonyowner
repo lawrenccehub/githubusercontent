@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.137",
+"11.9.139",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -1208,13 +1208,14 @@ local eggSelect=rightButton(
 card(pages.Egg,"Select Egg"),
 "Basic Egg"
 )
-settingsUI.hatchQuantityButton=rightButton(card(pages.Egg,"Hatch Quantity"),"1x Hatch")
+settingsUI.normalHatchEgg="Basic"
+settingsUI.hatchQuantityButton=rightButton(card(pages.Egg,"Hatch Quantity"),"3x Hatch")
 local eggStatus={Text="Ready"}
 local hideEggRow=card(pages.Egg,"Hide Egg Animation")
 local hideEggEnabled=false
 local setHideEgg
 settingsUI.eventEggSelect=rightButton(card(pages.Event,"Select Event Egg"),"Thanksgiving Egg")
-settingsUI.eventQuantityButton=rightButton(card(pages.Event,"Hatch Quantity"),"1x Hatch")
+settingsUI.eventQuantityButton=rightButton(card(pages.Event,"Hatch Quantity"),"3x Hatch")
 settingsUI.eventHatchButton=rightButton(card(pages.Event,"Auto Event Hatch"),"OFF")
 settingsUI.refreshEventHatch=function()
 settingsUI.eventHatchButton.Text=eggMode=="Egg"and eggSelected=="Thanksgiving"and"ON"or"OFF"
@@ -7082,6 +7083,7 @@ local chestAt,returning,mapPendingUntil=nil,false,0
 local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
+local returnStarted=0
 local lastClickError=nil
 local modules={}
 local frameTime=1/60
@@ -7292,6 +7294,7 @@ updateTreasureCursor()
 originWorld,originPosition=nil,nil
 pendingChestPoint,pendingChestAt=nil,0
 chestAt,returning,mapPendingUntil=nil,false,0
+returnStarted=0
 chestSeen,lastDigAction=false,0
 hitWaitSince,lastHitFrame=0,-1
 lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
@@ -7362,6 +7365,7 @@ local destination=settingsUI.treasureEggStand(eggSelected)
 if not root or not destination then return false end
 say("BACK TO HATCH")
 if not moveDirect(root,destination)then return false end
+settingsUI.treasureHandoff=true
 release(false)
 reset()
 return true
@@ -7420,6 +7424,7 @@ chestSeen=true
 local paused=mobilePause()
 if paused then say(paused);return 0.2 end
 say("COLLECTING CHEST")
+if pendingChestPoint==point and now-pendingChestAt<math.max(2.5,frameTime*4)then return 0.2 end
 if now>=nextAction then
 nextAction=now+0.35
 local clicked,err=nativeClick()
@@ -7447,8 +7452,10 @@ end
 if pendingChestPoint then
 if not pendingChestPoint.Parent then
 pendingChestPoint,pendingChestAt=nil,0
-elseif now-pendingChestAt>18 then
-say("CHEST CLEANUP STUCK - REJOIN");return 1
+elseif now-pendingChestAt>math.max(18,frameTime*8)and not digging and not hasMap and not chestPrompt(root)then
+pendingChestPoint,pendingChestAt=nil,0
+elseif now-pendingChestAt>math.max(18,frameTime*8)then
+say("CHEST CLEANUP WAITING");return 1
 else
 say("CHEST FINISHING");return 0.1
 end
@@ -7457,11 +7464,18 @@ if completedMap then
 if mapKey(state)==completedMap and now<completedUntil then return 0.1 end
 completedMap=nil
 end
-if returning and(hasMap or maps>0 or digging)then returning=false end
+if returning and(hasMap or maps>0 or digging)then returning=false;returnStarted=0 end
 if returning then
 if not acquire(world)then return 0.3 end
 if eggMode=="Egg"then
 if directReturn()then return 0.05 end
+if returnStarted==0 then returnStarted=now end
+if now-returnStarted>math.max(12,frameTime*8)then
+settingsUI.treasureHandoff=true
+release(false)
+reset()
+return 0.5
+end
 say("WAITING FOR EGG")
 return 0.15
 end
@@ -7659,6 +7673,7 @@ updateTreasureCursor()
 if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
 end)
 settingsUI.treasureIsOn=function()return enabled end
+settingsUI.treasureOwnsMovement=function()return ownedMovement end
 settingsUI.treasureShutdown=function()enabled=false;updateTreasureCursor();release(true);reset()end
 say("OFF")
 task.spawn(function()
@@ -8259,7 +8274,7 @@ return ok
 end
 function settingsUI.selectedHatchQuantity(egg)
 local count=egg=="Thanksgiving"and settingsUI.eventQuantityPreference or settingsUI.hatchQuantityPreference
-return count==8 and 8 or(count==3 and 3 or 1)
+return count==8 and 8 or(count==1 and 1 or 3)
 end
 function settingsUI.requestSelectedHatch(egg,count)
 if not eggs[egg]or(count~=1 and count~=3 and count~=8)then return false,"INVALID EGG OR QUANTITY"end
@@ -8316,6 +8331,7 @@ return ok
 end
 end
 local function stopHatch()
+settingsUI.treasureHandoff=false
 eggMode=nil
 eggToken+=1
 eggStatus.Text="OFF"
@@ -8365,7 +8381,6 @@ return math.min(30,2+attempts*attempts+1)
 end
 local function rearm(now,delay)
 restartAfter=math.max(restartAfter,now+(delay or 1.5))
-lastRequestAt=-math.huge
 forceStop=false
 lastProgressAt=now
 wasNative=false
@@ -8383,6 +8398,31 @@ seenSuccesses=settingsUI.hatchWatch
 and settingsUI.hatchWatch.successes or 0
 rearm(now,1.4)
 end
+local pending=settingsUI.quantityPending
+if pending then
+if pending.result then
+settingsUI.quantityPending=nil
+local packet=pending.result
+if packet.Success==true then
+if attempts>0 or not settingsUI.lastHatchConfirmed then
+print("[AGONY HATCH] Confirmed:",pending.egg,pending.count)
+end
+if pending.egg==target then
+settingsUI.lastHatchConfirmed=true
+attempts=0
+end
+else
+attempts=math.min(5,attempts+1)
+restartAfter=math.max(restartAfter,now+math.max(6,backoff()))
+warn("[AGONY HATCH] Rejected:",pending.egg,pending.count,packet.Error or"Unknown")
+end
+elseif now-pending.at>=14 then
+settingsUI.quantityPending=nil
+attempts=math.min(5,attempts+1)
+restartAfter=math.max(restartAfter,now+math.max(8,backoff()))
+warn("[AGONY HATCH] No result:",pending.egg,pending.count,"Seq",pending.seq)
+end
+end
 local allowed,islandReason=settingsUI.canHatchEgg(target)
 if not active()or target~=eggSelected then return 0.5 end
 local paused=not allowed or busyMovement or hatchTradePaused()
@@ -8399,8 +8439,13 @@ return 0.5
 end
 if wasPaused then
 wasPaused=false
-attempts=0
+if settingsUI.treasureHandoff then
+settingsUI.treasureHandoff=false
+lastProgressAt=now
+returnSettleUntil=0
+else
 rearm(now,2.0)
+end
 end
 if native and native~=target then
 if now-lastStopAt>=1.5 then
@@ -8409,6 +8454,11 @@ pcall(settingsUI.nativeAutoStop)
 end
 restartAfter=math.max(restartAfter,now+1.5)
 eggStatus.Text="SWITCHING EGG"
+return 0.5
+end
+if settingsUI.quantityPending then
+local pending=settingsUI.quantityPending
+eggStatus.Text="WAITING FOR "..pending.count.."X HATCH RESULT"
 return 0.5
 end
 local root,hum=currentRoot(),currentHum()
@@ -8481,33 +8531,7 @@ return 1
 end
 local pending=settingsUI.quantityPending
 if pending then
-if pending.result then
-settingsUI.quantityPending=nil
-local packet=pending.result
-if packet.Success==true then
-if attempts>0 or not settingsUI.lastHatchConfirmed then
-print("[AGONY HATCH] Confirmed:",pending.egg,pending.count)
-end
-settingsUI.lastHatchConfirmed=true
-attempts=0
-restartAfter=math.max(restartAfter,now+1.5)
-eggStatus.Text="HATCH CONFIRMED"
-else
-attempts=math.min(5,attempts+1)
-restartAfter=math.max(restartAfter,now+math.max(6,backoff()))
-eggStatus.Text="HATCH REJECTED: "..tostring(packet.Error or"Unknown")
-warn("[AGONY HATCH] Rejected:",pending.egg,pending.count,packet.Error or"Unknown")
-end
-elseif now-pending.at<14 then
 eggStatus.Text="WAITING FOR "..pending.count.."X HATCH RESULT"
-return 0.5
-else
-settingsUI.quantityPending=nil
-attempts=math.min(5,attempts+1)
-restartAfter=math.max(restartAfter,now+math.max(8,backoff()))
-eggStatus.Text="HATCH RESULT TIMEOUT"
-warn("[AGONY HATCH] No result:",pending.egg,pending.count,"Seq",pending.seq)
-end
 return 0.5
 end
 if settingsUI.nativeStopQueued or settingsUI.nativeAutoBusy()then
@@ -8547,18 +8571,33 @@ end)
 end
 setEgg=toggle(eggRow,function(v)
 if not v then
-if eggMode=="Egg"then
-stopHatch()
-end
+if eggMode=="Egg"and eggSelected~="Thanksgiving"then stopHatch()end
 settingsUI.refreshEventHatch()
 return
 end
-if setters.chest then
-setters.chest(false)
-end
+if eggMode=="Egg"and eggSelected=="Thanksgiving"then stopHatch()end
+eggSelected=settingsUI.normalHatchEgg
+if setters.chest then setters.chest(false)end
 startHatch("Egg")
 settingsUI.refreshEventHatch()
 end)
+settingsUI.setEventHatch=function(v)
+if not v then
+if eggMode=="Egg"and eggSelected=="Thanksgiving"then
+stopHatch()
+eggSelected=settingsUI.normalHatchEgg
+end
+else
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+setEgg(false)
+eggSelected="Thanksgiving"
+if setters.chest then setters.chest(false)end
+startHatch("Egg")
+end
+end
+settingsUI.refreshEventHatch()
+if configStateChanged then configStateChanged()end
+end
 do
 local observedNativeButtons=setmetatable({},{__mode="k"})
 local function observeNativeStopButton(item)
@@ -8573,14 +8612,14 @@ and hatching and hatching.Name=="Hatching"
 and hatching:IsA("ScreenGui"))then return end
 observedNativeButtons[item]=true
 on(item.Activated,function()
-if not alive or not eggMode or settingsUI.nativeButtonFromHub then return end
+if not alive or not eggMode or settingsUI.nativeButtonFromHub or(settingsUI.treasureOwnsMovement and settingsUI.treasureOwnsMovement())then return end
 local modeAtPress=eggMode
 task.defer(function()
 if not alive or eggMode~=modeAtPress
-or settingsUI.nativeButtonFromHub then return end
+or settingsUI.nativeButtonFromHub or(settingsUI.treasureOwnsMovement and settingsUI.treasureOwnsMovement())then return end
 if workspace:GetAttribute("TS2AutoOpen")==nil then
 if modeAtPress=="Egg"then
-setEgg(false)
+if eggSelected=="Thanksgiving"then settingsUI.setEventHatch(false)else setEgg(false)end
 end
 end
 end)
@@ -9766,25 +9805,24 @@ value=e[1]
 end
 end
 settingsUI.selectHatchEgg=function(value,name)
-eggSelected=value
+if value=="Thanksgiving"or not eggs[value]then return end
+settingsUI.normalHatchEgg=value
 eggSelect.Text=name
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+eggSelected=value
+if settingsUI.setDeleteRarity then settingsUI.setDeleteRarity(settingsUI.getDeleteRarity())end
+if eggMode=="Egg"and not(flags.boss and bossPresent)then returnToEgg()end
+end
 settingsUI.refreshEventHatch()
 if configStateChanged then configStateChanged()end
-if settingsUI.setDeleteRarity then settingsUI.setDeleteRarity(settingsUI.getDeleteRarity())end
-if eggMode=="Egg"
-and not(
-flags.boss and bossPresent
-)then
-returnToEgg()
-end
 end
 dropdown(eggSelect,eggOptions,settingsUI.selectHatchEgg)
-dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving"}},settingsUI.selectHatchEgg)
+dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving"}},function()settingsUI.eventEggSelect.Text="Thanksgiving Egg"end)
 do
 local choices={{label="1x Hatch",value=1},{label="3x Hatch",value=3},{label="8x Hatch",value=8}}
 settingsUI.normalizeHatchQuantity=function(value)
 local count=tonumber(value)
-return count==8 and 8 or(count==3 and 3 or 1)
+return count==8 and 8 or(count==1 and 1 or 3)
 end
 settingsUI.setHatchQuantity=function(value)
 local count=settingsUI.normalizeHatchQuantity(value)
@@ -9798,19 +9836,13 @@ settingsUI.eventQuantityPreference=count
 settingsUI.eventQuantityButton.Text=tostring(count).."x Hatch"
 if configStateChanged then configStateChanged()end
 end
-settingsUI.setHatchQuantity(1)
-settingsUI.setEventQuantity(1)
+settingsUI.setHatchQuantity(3)
+settingsUI.setEventQuantity(3)
 dropdown(settingsUI.hatchQuantityButton,choices,settingsUI.setHatchQuantity)
 dropdown(settingsUI.eventQuantityButton,choices,settingsUI.setEventQuantity)
 end
 on(settingsUI.eventHatchButton.MouseButton1Click,function()
-if eggMode=="Egg"and eggSelected=="Thanksgiving"then
-setEgg(false)
-else
-settingsUI.selectHatchEgg("Thanksgiving","Thanksgiving Egg")
-setEgg(true)
-end
-settingsUI.refreshEventHatch()
+settingsUI.setEventHatch(not(eggMode=="Egg"and eggSelected=="Thanksgiving"))
 end)
 local selectedIsland=1
 local islandOptions={}
@@ -11712,13 +11744,14 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.137",
+Version="11.9.139",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
 Webhook=settingsUI.getWebhookConfig and settingsUI.getWebhookConfig()or nil,
 Island=islands[selectedIsland]and islands[selectedIsland][1]or"Spawn",
 Egg=eggSelected,
+NormalEgg=settingsUI.normalHatchEgg,
 AutoDeleteEnabled=settingsUI.getDeleteEnabled(),
 Craft=settingsUI.getCraftConfig and settingsUI.getCraftConfig()or nil,
 Enchant=settingsUI.getEnchantConfig and settingsUI.getEnchantConfig()or nil,
@@ -11726,14 +11759,14 @@ DeleteRarity=settingsUI.getDeleteRarity(),
 DeleteMutation=settingsUI.getDeleteMutation and settingsUI.getDeleteMutation()or"",
 AutoClaimIndex=settingsUI.indexIsOn(),
 HideIndexRewards=settingsUI.indexHideIsOn(),
-AutoEgg=eggMode=="Egg",
+AutoEgg=eggMode=="Egg"and eggSelected~="Thanksgiving",
 AutoTreasure=settingsUI.treasureIsOn(),
 HatchQuantity=settingsUI.hatchQuantityPreference,
 EventHatchQuantity=settingsUI.eventQuantityPreference,
 Movement=settingsUI.getMovementConfig(),
 Render=settingsUI.getRenderConfig(),
 AutoBuyIsland=settingsUI.islandBuyIsOn(),
-AutoEvent=false,
+AutoEvent=eggMode=="Egg"and eggSelected=="Thanksgiving",
 InfiniteJump=infiniteJump,
 Optimizer=optimizeEnabled,
 AutoLoad=autoLoad,
@@ -11756,6 +11789,7 @@ for _,setter in pairs(setters)do
 setter(false)
 end
 setEgg(false)
+settingsUI.setEventHatch(false)
 settingsUI.setTreasure(false)
 settingsUI.setIndex(false)
 if type(data.ConfigName)=="string"then
@@ -11776,11 +11810,11 @@ settingsUI.setShrineBlessing(data.ShrineBlessing or"Golden")
 if type(data.AntiAFK)=="boolean"then
 settingsUI.setAntiAfk(data.AntiAFK)
 end
-if type(data.Egg)=="string"
-and eggs[data.Egg]then
-eggSelected=data.Egg
-end
-eggSelect.Text=eggSelected.." Egg"
+local normal=data.NormalEgg or data.Egg
+if type(normal)~="string"or normal=="Thanksgiving"or not eggs[normal]then normal="Basic"end
+settingsUI.normalHatchEgg=normal
+eggSelected=normal
+eggSelect.Text=normal.." Egg"
 settingsUI.setHatchQuantity(data.HatchQuantity)
 settingsUI.setEventQuantity(data.EventHatchQuantity)
 settingsUI.refreshEventHatch()
@@ -11838,7 +11872,9 @@ settingsUI.setIslandBuy(false)
 settingsUI.setIslandBuy(data.AutoBuyIsland)
 end
 settingsUI.setShrine(data.AutoShrine==true)
-if data.AutoEgg==true then
+if data.AutoEvent==true or(data.AutoEgg==true and data.Egg=="Thanksgiving")then
+settingsUI.setEventHatch(true)
+elseif data.AutoEgg==true then
 setEgg(true)
 end
 if settingsUI.applyCraftConfig then
@@ -12022,6 +12058,9 @@ local stored=Http:JSONDecode(readfile(path))
 return type(stored)=="table"and stored.ConfigName==name
 and stored.AutoLoad==autoLoad
 and stored.AutoTreasure==snapshot.AutoTreasure
+and stored.AutoEgg==snapshot.AutoEgg
+and stored.AutoEvent==snapshot.AutoEvent
+and stored.NormalEgg==snapshot.NormalEgg
 and stored.HatchQuantity==snapshot.HatchQuantity
 and stored.EventHatchQuantity==snapshot.EventHatchQuantity
 end)
@@ -12185,6 +12224,7 @@ Godly=tonumber(trade.Thresholds and trade.Thresholds.Godly)or 20},
 false,
 {AutoTreasure=config.AutoTreasure==true,HatchQuantity=settingsUI.normalizeHatchQuantity(config.HatchQuantity),
 EventHatchQuantity=settingsUI.normalizeHatchQuantity(config.EventHatchQuantity),
+NormalEgg=config.NormalEgg,
 Movement=type(config.Movement)=="table"and config.Movement or{},
 Render=type(config.Render)=="table"and config.Render or{}}
 }
@@ -12242,7 +12282,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.137",
+Version="11.9.139",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -12259,7 +12299,8 @@ DeleteRarity=type(packed[12])=="string"and packed[12]or"",
 DeleteMutation=packed[1]==4 and type(packed[13])=="string"and packed[13]or(packed[1]==3 and"Normal"or""),
 AutoClaimIndex=(packed[1]==4 and packed[14]==true)or(packed[1]==3 and packed[13]==true),
 HideIndexRewards=(packed[1]==4 and packed[15]~=false)or(packed[1]==3 and packed[14]~=false),
-AutoEgg=bit(0),AutoEvent=false,
+AutoEgg=bit(0)and packed[9]~="Thanksgiving",AutoEvent=bit(1)or(bit(0)and packed[9]=="Thanksgiving"),
+NormalEgg=extension.NormalEgg or(packed[9]~="Thanksgiving"and packed[9]or"Basic"),
 AutoTreasure=extension.AutoTreasure==true,
 HatchQuantity=settingsUI.normalizeHatchQuantity(extension.HatchQuantity),
 EventHatchQuantity=settingsUI.normalizeHatchQuantity(extension.EventHatchQuantity),
@@ -12315,6 +12356,9 @@ or decoded.DeleteMutation~=config.DeleteMutation then
 error("AUTO DELETE CONFIG MISMATCH")
 end
 if decoded.AutoTreasure~=config.AutoTreasure
+or decoded.AutoEgg~=config.AutoEgg
+or decoded.AutoEvent~=config.AutoEvent
+or decoded.NormalEgg~=config.NormalEgg
 or decoded.HatchQuantity~=config.HatchQuantity
 or decoded.EventHatchQuantity~=config.EventHatchQuantity then
 error("TREASURE OR HATCH CONFIG MISMATCH")
@@ -13414,7 +13458,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.137] Ready"
+"[AGONY HUB DEV V11.9.139] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13436,12 +13480,12 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.137 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.139 STARTUP ERROR]",err)
 end
 
 -- =============================================================
 -- ADDED: AGONY HUB OWNER MONITOR V1.10
--- AGONY HUB DEV V11.9.137 above is unchanged.
+-- AGONY HUB DEV V11.9.139 above is unchanged.
 -- Includes: 20-minute owner agent and owner-only statistics GUI.
 -- WARNING: Do not publish this file while it contains live API secrets.
 -- =============================================================
