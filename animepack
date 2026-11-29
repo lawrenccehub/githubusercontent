@@ -5,8 +5,8 @@ local IsMain=IsAnimePack and PlaceId==133151378618377
 local IsDungeonCandidate=IsAnimePack and PlaceId==135412798316370
 local IsInfinityCastleCandidate=IsAnimePack and PlaceId==123202665987553
 local PlaceLabel=IsMain and "Main Game" or IsDungeonCandidate and "Double Dungeon (candidate)" or IsInfinityCastleCandidate and "Infinity Castle (candidate)" or IsAnimePack and "Unknown sub-place" or "Unsupported universe"
-print("[AGONY V35] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
-if not IsMain then warn("[AGONY V35] Main-place features disabled; sub-place bindings unverified");return end
+print("[AGONY V36] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
+if not IsMain then warn("[AGONY V36] Main-place features disabled; sub-place bindings unverified");return end
 local CONFIG = {
     Stage = 5,
     PickupAckTimeout = 2.5,
@@ -76,8 +76,9 @@ local activeRunner
 local function stopRun()
     local run=activeRunner
     activeRunner=nil
-    if run and run.humanoid.Parent then
-        pcall(function() run.humanoid:Move(Vector3.zero,false);run.humanoid:MoveTo(run.root.Position) end)
+    if run then
+        if run.binding then pcall(MovementRunService.UnbindFromRenderStep,MovementRunService,run.binding) end
+        if run.humanoid.Parent then pcall(run.humanoid.Move,run.humanoid,Vector3.zero,false) end
     end
 end
 local recoveryUntil = 0
@@ -86,13 +87,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V35] " .. tostring(message))
+    print("[AGONY Farm V36] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V35] " .. tostring(message))
+        warn("[AGONY Farm V36] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -268,9 +269,8 @@ local function choosePack(folder, hrp)
     end
     return bestModel,bestPrompt
 end
-local speedCurve = {{0,16},{10,18.8},{10000,36.27},{40000,64.25},{170000,84.97},{700000,101.55},{2500000,117.1},{18000000,134.72},{700000000,157.51},{2500000000,207.25},{10000000000,214},{100000000000,228},{1000000000000,250},{10000000000000,265},{100000000000000,280},{1000000000000000,295},{10000000000000000,310},{100000000000000000,325},{1000000000000000000,340}}
 local speedUnits={K=1e3,M=1e6,B=1e9,T=1e12,QA=1e15,QI=1e18}
-earnedSpeed=function()
+local function leaderboardSpeed()
     local stats=player:FindFirstChild("leaderstats")
     local stat=stats and stats:FindFirstChild("Speed")
     if not stat then return nil end
@@ -282,21 +282,48 @@ earnedSpeed=function()
         number=tonumber(cleaned) or (tonumber(amount) and speedUnits[unit] and tonumber(amount)*speedUnits[unit])
     end
     if not number or number~=number or number<0 or number==math.huge then return nil end
-    for i=1,#speedCurve-1 do
-        local a,b=speedCurve[i],speedCurve[i+1]
-        if number<=b[1] then return a[2]+(b[2]-a[2])*math.clamp((number-a[1])/(b[1]-a[1]),0,1) end
+    return number,tostring(value)
+end
+local speedPlayerData
+local function slowMode()
+    if not speedPlayerData then
+        local shared=RS:FindFirstChild("Shared")
+        local modules=shared and shared:FindFirstChild("Modules")
+        local receiver=modules and modules:FindFirstChild("DataReceiver")
+        local module=receiver and receiver:FindFirstChild("PlayerData")
+        if module and module:IsA("ModuleScript") then
+            local ok,data=pcall(require,module)
+            if ok and type(data)=="table" and type(data.Get)=="function" then speedPlayerData=data end
+        end
     end
-    return 340
+    if not speedPlayerData then return nil end
+    local ok,value=pcall(speedPlayerData.Get,"SlowMode")
+    if ok and type(value)=="boolean" then return value end
+end
+earnedSpeed=function()
+    local raw=leaderboardSpeed()
+    local h=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    local cfg=filters.config("SpeedConfig")
+    local slow=slowMode()
+    if raw and slow~=nil and cfg and type(cfg.ToWalkSpeed)=="function" then
+        local ok,speed=pcall(cfg.ToWalkSpeed,raw,slow)
+        speed=ok and tonumber(speed) or nil
+        if speed and speed>0 and speed<math.huge then return speed end
+    end
+    return h and h.WalkSpeed or nil
 end
 local function runTo(destination,onStep)
     local hrp=root()
     local humanoid=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
     if not running or not hrp or not humanoid then return false,"interrupted" end
-    local earned=earnedSpeed()
-    if not earned then report("speed","Leaderboard Speed unavailable; waiting for player data.");return false,"speed_unavailable" end
     local target=destination.Position
-    local run={root=hrp,humanoid=humanoid}
+    stopRun()
+    local run={root=hrp,humanoid=humanoid,direction=Vector3.zero,binding="AgonyHubNativeRun_"..player.UserId}
     activeRunner=run
+    MovementRunService:BindToRenderStep(run.binding,Enum.RenderPriority.Input.Value+1,function()
+        if activeRunner~=run or not running or not humanoid.Parent or humanoid.Health<=0 then return end
+        humanoid:Move(run.direction,false)
+    end)
     local function finish(ok,reason)
         if activeRunner==run then stopRun() end
         return ok,reason
@@ -313,19 +340,21 @@ local function runTo(destination,onStep)
     local function runLeg(point,tolerance)
         local progressAt=os.clock()
         local best=(hrp.Position-point).Magnitude
-        local nextCommand=0
-        local deadline=os.clock()+math.max(5,best/math.max(1,math.min(earned,math.max(1,humanoid.WalkSpeed)))+8)
+        local deadline=os.clock()+math.max(8,best/math.max(1,humanoid.WalkSpeed)*2+8)
         while os.clock()<deadline do
             local proceed,reason=check()
             if not proceed then return reason=="in_range",reason end
             if near(point,tolerance) then return true end
             local now=os.clock()
-            if now>=nextCommand then humanoid:MoveTo(point);nextCommand=now+0.5 end
+            local delta=point-hrp.Position
+            local flat=Vector3.new(delta.X,0,delta.Z)
+            run.direction=flat.Magnitude>0.05 and flat.Unit or Vector3.zero
             local distance=(hrp.Position-point).Magnitude
             if distance<best-0.4 then best=distance;progressAt=now end
             if now-progressAt>2.5 then return false,"blocked" end
             MovementRunService.Heartbeat:Wait()
         end
+        run.direction=Vector3.zero
         return false,"timeout"
     end
     local proceed,reason=check()
@@ -333,6 +362,7 @@ local function runTo(destination,onStep)
     if near(target,1.5) then return finish(true) end
     local reached,why=runLeg(target,1.5)
     if reached or (why~="blocked" and why~="timeout") then return finish(reached,why) end
+    run.direction=Vector3.zero
     local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=12})
     local computed=pcall(function() path:ComputeAsync(hrp.Position,target) end)
     proceed,reason=check()
@@ -2220,12 +2250,18 @@ end
 Hub:Dropdown("Farm","Pack Rarity",rarityChoices,"All",function(value) filters.rarity=value end)
 Hub:Dropdown("Farm","Pack Mutation",{"All","Normal","Gold","Emerald","Diamond","Cursed","Transcendent","Glitched","Mystic","Demonic"},"All",function(value) filters.mutation=value end)
 Hub:Textbox("Farm","Minimum Luck","0 = All","0",function(value) filters.luck=math.max(0,tonumber(value:gsub("^%s*[xX]","")) or 0) end)
-local runSpeedLabel=Hub:Label("Farm","Run Speed (game / earned)","Waiting")
+local runSpeedLabel=Hub:Label("Farm","Run Speed (actual / config)","Waiting")
+local leaderboardLabel=Hub:Label("Farm","Leaderboard Speed","Waiting")
+local slowModeLabel=Hub:Label("Farm","Slow Mode","Waiting")
 task.spawn(function()
     while not disposed do
         local earned=earnedSpeed()
+        local raw,display=leaderboardSpeed()
         local h=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        setStatus(runSpeedLabel,earned and h and string.format("%.0f / %.0f",h.WalkSpeed,earned) or "Waiting")
+        local slow=slowMode()
+        setStatus(leaderboardLabel,raw and display or "Waiting")
+        setStatus(slowModeLabel,slow==nil and "Unknown" or slow and "ON" or "OFF")
+        setStatus(runSpeedLabel,earned and h and string.format("%.1f / %.1f",h.WalkSpeed,earned) or "Waiting")
         task.wait(1)
     end
 end)
@@ -2622,7 +2658,7 @@ local function addDungeonReadiness(hub)
                 local receiver=modules and modules:FindFirstChild("DataReceiver")
                 local expected={{cfg,"TowerConfig"},{cfg,"DungeonTreadmillConfig"},{util,"DungeonUtil"},{util,"TowerUtil"},{receiver,"PlayerData"},{receiver,"ServerData"}}
                 local count=0
-                local prefix="[AGONY Dungeon V35] "
+                local prefix="[AGONY Dungeon V36] "
                 print(prefix.."Read-only check; GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
                 for _,entry in ipairs(expected) do
                     local instance=entry[1] and entry[1]:FindFirstChild(entry[2])
@@ -2678,7 +2714,7 @@ local function addDungeonReadiness(hub)
             checking=false
             if not ok then
                 setStatus(overall,"Check failed")
-                warn("[AGONY Dungeon V35] "..tostring(err))
+                warn("[AGONY Dungeon V36] "..tostring(err))
             end
         end)
     end
@@ -2773,4 +2809,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V35 ready. All automation OFF by default.")
+print("[AGONY HUB] V36 ready. All automation OFF by default.")
