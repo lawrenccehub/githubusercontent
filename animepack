@@ -1,7 +1,11 @@
 if not game:IsLoaded() then game.Loaded:Wait() end
 if game.PlaceId~=133151378618377 then warn("[AGONY HUB] Unsupported place");return end
 local CONFIG = {
-    Stage = 1,
+    Stage = 5,
+    Stage5Wall = CFrame.new(2056.2998,107.382462,-439.153076,0,0,1,0,-1,0,1,0,0),
+    Stage5WallHalfWidth = 4.925,
+    Stage5SideClearance = 5,
+    Stage5TeleportCheck = 0.65,
     MinTweenSpeed = 16,
     MaxTweenSpeed = 150,
     PickupAckTimeout = 2.5,
@@ -77,13 +81,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V32] " .. tostring(message))
+    print("[AGONY Farm V33] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V32] " .. tostring(message))
+        warn("[AGONY Farm V33] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -425,6 +429,7 @@ local function settleAfterDelivery(hrp)
     end
     return false
 end
+local stage5AttemptedCarry
 local function returnToSafeZone()
     if not running then return end
     local confirmed, carryId = waitForState(true, CONFIG.PickupTimeout, CONFIG.CarryConfirmTime)
@@ -460,7 +465,44 @@ local function returnToSafeZone()
         if safe and safe:IsA("BasePart") then floorY=math.min(floorY,safe.Position.Y-safe.Size.Y*0.5) end
         local lowerY=floorY-CONFIG.ReturnDepth
         local route={}
-        if lowerY>workspace.FallenPartsDestroyHeight+CONFIG.MinimumWorldClearance then
+        if CONFIG.Stage==5 then
+            if stage5AttemptedCarry~=carryId then
+                stage5AttemptedCarry=carryId
+                local wall=CONFIG.Stage5Wall
+                local interior=area and area:IsA("BasePart") and area.Position or origin
+                local localX=wall:PointToObjectSpace(interior).X
+                if math.abs(localX)<0.01 then localX=wall:PointToObjectSpace(origin).X end
+                local side=localX>=0 and -1 or 1
+                local point=wall:PointToWorldSpace(Vector3.new(side*(CONFIG.Stage5WallHalfWidth+CONFIG.Stage5SideClearance),0,0))
+                local destination=Vector3.new(point.X,wall.Position.Y,point.Z)
+                if not running or not requested or root()~=hrp or not observeCarry() then return end
+                publish("Stage 5 - side teleport")
+                log("Stage 5 side target: "..tostring(destination))
+                hrp.CFrame=CFrame.new(destination)*hrp.CFrame.Rotation
+                hrp.AssemblyLinearVelocity=Vector3.zero
+                local deadline=os.clock()+CONFIG.Stage5TeleportCheck
+                while os.clock()<deadline do
+                    MovementRunService.Heartbeat:Wait()
+                    if not running or not requested or root()~=hrp then return end
+                    local proceed,reason=observeCarry()
+                    if not proceed then
+                        publish(reason=="carry_cleared" and "Pack released - delivery not verified" or "Return interrupted")
+                        return
+                    end
+                    local displacement=hrp.Position-destination
+                    if Vector2.new(displacement.X,displacement.Z).Magnitude>CONFIG.MovementCorrectionTolerance then
+                        recoveryUntil=os.clock()+CONFIG.RecoveryDelay
+                        publish("Side teleport rejected")
+                        report("stage5_teleport","Position correction detected; no repeat teleport for this pack.")
+                        return
+                    end
+                end
+                log("Stage 5 side teleport retained during local check")
+                origin=hrp.Position
+                table.insert(route,{CFrame.new(target.Position.X,origin.Y,destination.Z),"Returning along outside wall"})
+            end
+            table.insert(route,{target,"Returning to SafeZone"})
+        elseif lowerY>workspace.FallenPartsDestroyHeight+CONFIG.MinimumWorldClearance then
             table.insert(route,{CFrame.new(origin.X,lowerY,origin.Z),"Descending"})
             table.insert(route,{CFrame.new(target.Position.X,lowerY,target.Position.Z),"Returning below map"})
             table.insert(route,{target,"Ascending to SafeZone"})
@@ -550,6 +592,7 @@ local function cycle()
     if state == nil then publish("Waiting for data"); report("state", "Replicated carrying state unavailable; no pickup attempted."); return false end
     if state then returnToSafeZone(); return false end
     if not waitForState(false, CONFIG.PickupTimeout, CONFIG.EmptyConfirmTime) then return false end
+    stage5AttemptedCarry=nil
     local folder = stageFolder()
     watchPacks(folder)
     if not folder then
@@ -2202,8 +2245,8 @@ end
 if #stageNumbers==0 then for n=1,10 do table.insert(stageNumbers,n) end end
 table.sort(stageNumbers)
 for _,n in ipairs(stageNumbers) do table.insert(stages,"Stage "..n) end
-CONFIG.Stage=stageNumbers[1]
-Hub:Dropdown("Farm", "Select Stage", stages, stages[1], function(value)
+CONFIG.Stage=table.find(stageNumbers,5) and 5 or stageNumbers[1]
+Hub:Dropdown("Farm", "Select Stage", stages, "Stage "..CONFIG.Stage, function(value)
     controller.SetStage(tonumber(value:match("%d+")) or 1)
 end)
 statusLabel = Hub:Label("Farm", "Status", "Idle")
@@ -2596,7 +2639,7 @@ local function addDungeonReadiness(hub)
                 local receiver=modules and modules:FindFirstChild("DataReceiver")
                 local expected={{cfg,"TowerConfig"},{cfg,"DungeonTreadmillConfig"},{util,"DungeonUtil"},{util,"TowerUtil"},{receiver,"PlayerData"},{receiver,"ServerData"}}
                 local count=0
-                local prefix="[AGONY Dungeon V32] "
+                local prefix="[AGONY Dungeon V33] "
                 print(prefix.."Read-only check; PlaceId="..tostring(game.PlaceId))
                 for _,entry in ipairs(expected) do
                     local instance=entry[1] and entry[1]:FindFirstChild(entry[2])
@@ -2652,7 +2695,7 @@ local function addDungeonReadiness(hub)
             checking=false
             if not ok then
                 setStatus(overall,"Check failed")
-                warn("[AGONY Dungeon V32] "..tostring(err))
+                warn("[AGONY Dungeon V33] "..tostring(err))
             end
         end)
     end
@@ -2748,4 +2791,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V32 ready. All automation OFF by default.")
+print("[AGONY HUB] V33 ready. All automation OFF by default.")
