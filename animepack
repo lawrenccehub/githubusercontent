@@ -1,12 +1,13 @@
 if not game:IsLoaded() then game.Loaded:Wait() end
 local GameId,PlaceId=game.GameId,game.PlaceId
+local SourceAttribution="Additional logic references: Tora IsMe / BigFroot"
 local IsAnimePack=GameId==10701622575
 local IsMain=IsAnimePack and PlaceId==133151378618377
 local IsDungeonCandidate=IsAnimePack and PlaceId==135412798316370
 local IsInfinityCastleCandidate=IsAnimePack and PlaceId==123202665987553
 local PlaceLabel=IsMain and "Main Game" or IsDungeonCandidate and "Double Dungeon (candidate)" or IsInfinityCastleCandidate and "Infinity Castle (candidate)" or IsAnimePack and "Unknown sub-place" or "Unsupported universe"
-print("[AGONY V36] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
-if not IsMain then warn("[AGONY V36] Main-place features disabled; sub-place bindings unverified");return end
+print("[AGONY V37] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
+if not IsMain then warn("[AGONY V37] Main-place features disabled; sub-place bindings unverified");return end
 local CONFIG = {
     Stage = 5,
     PickupAckTimeout = 2.5,
@@ -87,13 +88,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V36] " .. tostring(message))
+    print("[AGONY Farm V37] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V36] " .. tostring(message))
+        warn("[AGONY Farm V37] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -312,17 +313,27 @@ earnedSpeed=function()
     end
     return h and h.WalkSpeed or nil
 end
-local function runTo(destination,onStep)
+local function runTo(destination,onStep,arrivalTolerance)
     local hrp=root()
     local humanoid=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
     if not running or not hrp or not humanoid then return false,"interrupted" end
     local target=destination.Position
+    arrivalTolerance=arrivalTolerance or 1.5
     stopRun()
     local run={root=hrp,humanoid=humanoid,direction=Vector3.zero,binding="AgonyHubNativeRun_"..player.UserId}
     activeRunner=run
     MovementRunService:BindToRenderStep(run.binding,Enum.RenderPriority.Input.Value+1,function()
         if activeRunner~=run or not running or not humanoid.Parent or humanoid.Health<=0 then return end
-        humanoid:Move(run.direction,false)
+        if not run.point then humanoid:Move(Vector3.zero,false);return end
+        local delta=run.point-hrp.Position
+        local flat=Vector3.new(delta.X,0,delta.Z)
+        local distance=flat.Magnitude
+        local tolerance=run.tolerance or arrivalTolerance
+        if distance<=tolerance then humanoid:Move(Vector3.zero,false);return end
+        local speed=math.max(1,humanoid.WalkSpeed)
+        local remaining=math.max(0,distance-tolerance*0.5)
+        local input=math.clamp(remaining/math.max(2,speed*0.20),0.04,1)
+        humanoid:Move(flat.Unit*input,false)
     end)
     local function finish(ok,reason)
         if activeRunner==run then stopRun() end
@@ -338,6 +349,8 @@ local function runTo(destination,onStep)
         return Vector2.new(delta.X,delta.Z).Magnitude<=tolerance and math.abs(delta.Y)<=7
     end
     local function runLeg(point,tolerance)
+        run.point=point
+        run.tolerance=tolerance
         local progressAt=os.clock()
         local best=(hrp.Position-point).Magnitude
         local deadline=os.clock()+math.max(8,best/math.max(1,humanoid.WalkSpeed)*2+8)
@@ -346,23 +359,20 @@ local function runTo(destination,onStep)
             if not proceed then return reason=="in_range",reason end
             if near(point,tolerance) then return true end
             local now=os.clock()
-            local delta=point-hrp.Position
-            local flat=Vector3.new(delta.X,0,delta.Z)
-            run.direction=flat.Magnitude>0.05 and flat.Unit or Vector3.zero
             local distance=(hrp.Position-point).Magnitude
             if distance<best-0.4 then best=distance;progressAt=now end
             if now-progressAt>2.5 then return false,"blocked" end
             MovementRunService.Heartbeat:Wait()
         end
-        run.direction=Vector3.zero
+        run.point=nil
         return false,"timeout"
     end
     local proceed,reason=check()
     if not proceed then return finish(reason=="in_range",reason) end
-    if near(target,1.5) then return finish(true) end
-    local reached,why=runLeg(target,1.5)
+    if near(target,arrivalTolerance) then return finish(true) end
+    local reached,why=runLeg(target,arrivalTolerance)
     if reached or (why~="blocked" and why~="timeout") then return finish(reached,why) end
-    run.direction=Vector3.zero
+    run.point=nil
     local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=12})
     local computed=pcall(function() path:ComputeAsync(hrp.Position,target) end)
     proceed,reason=check()
@@ -376,8 +386,8 @@ local function runTo(destination,onStep)
         if why=="in_range" then return finish(true,why) end
         if not reached then return finish(false,why) end
     end
-    if near(target,2.5) then return finish(true) end
-    reached,why=runLeg(target,1.5)
+    if near(target,arrivalTolerance) then return finish(true) end
+    reached,why=runLeg(target,arrivalTolerance)
     return finish(reached,why)
 end
 local serverData
@@ -423,23 +433,30 @@ local function waitForState(expected, timeout, stableTime)
     return false
 end
 local function approach(prompt)
-    local hrp, pos = root(), promptPosition(prompt)
-    if not hrp or not pos then return false end
-    local offset = hrp.Position - pos
-    local horizontal = Vector3.new(offset.X, 0, offset.Z)
-    if horizontal.Magnitude < 0.01 then horizontal = Vector3.new(0, 0, 1) end
-    local distance = math.min(CONFIG.PickupDistance, math.max(0.5, prompt.MaxActivationDistance * 0.5))
-    local target = pos + horizontal.Unit * distance
-    if offset.Magnitude <= math.min(prompt.MaxActivationDistance * 0.8, distance + 2) then return true end
-    return runTo(CFrame.new(target), function()
-        if carrying() ~= false then return false, "state_changed" end
-        local currentPos = promptPosition(prompt)
-        if not currentPos or not prompt.Enabled then return false, "target_changed" end
-        if (hrp.Position - currentPos).Magnitude <= math.min(prompt.MaxActivationDistance * 0.8, distance + 2) then
-            return false, "in_range"
-        end
+    local hrp,pos=root(),promptPosition(prompt)
+    if not hrp or not pos or not prompt.Enabled then return false,"target_changed" end
+    local offset=hrp.Position-pos
+    local horizontal=Vector3.new(offset.X,0,offset.Z)
+    if horizontal.Magnitude<0.01 then horizontal=Vector3.new(0,0,1) end
+    local standOff=math.min(1.5,math.max(0.15,prompt.MaxActivationDistance*0.25))
+    local closeRange=math.min(2.5,prompt.MaxActivationDistance*0.85)
+    local target=pos+horizontal.Unit*standOff
+    local function ready(currentPos)
+        local d=hrp.Position-currentPos
+        return Vector2.new(d.X,d.Z).Magnitude<=closeRange and d.Magnitude<=prompt.MaxActivationDistance
+    end
+    if ready(pos) then stopRun();return true,"in_range" end
+    local ok,reason=runTo(CFrame.new(target),function()
+        if carrying()~=false then return false,"state_changed" end
+        local currentPos=promptPosition(prompt)
+        if not currentPos or not prompt.Enabled then return false,"target_changed" end
+        if ready(currentPos) then return false,"in_range" end
+        if (currentPos-pos).Magnitude>1.5 then return false,"target_changed" end
         return true
-    end)
+    end,0.65)
+    local currentPos=promptPosition(prompt)
+    if ok and currentPos and prompt.Enabled and ready(currentPos) then return true,"in_range" end
+    return false,reason=="in_range" and "target_changed" or reason
 end
 local function holdPrompt(prompt)
     local hrp, pos = root(), promptPosition(prompt)
@@ -451,6 +468,7 @@ local function holdPrompt(prompt)
     local state = carrying()
     if state == true then return waitForState(true, CONFIG.PickupTimeout, CONFIG.CarryConfirmTime) end
     if state ~= false then return false end
+    stopRun()
     activePrompt = prompt
     local holdDuration = math.max(0, prompt.HoldDuration)
     local ok, err = pcall(function() prompt:InputHoldBegin() end)
@@ -2039,6 +2057,75 @@ function Hub:Dropdown(tab, name, values, default, callback)
     end)
     return function() return selected end
 end
+function Hub:SearchSelect(tab,name,provider,callback)
+    local page=pageFor(tab)
+    local frame=card(page,name)
+    for _,child in ipairs(frame:GetChildren()) do
+        if child:IsA("TextLabel") then child.Size=UDim2.new(1,-193,0,49) end
+    end
+    local selectButton=rightButton(frame,"SELECT UNIT")
+    selectButton.TextTruncate=Enum.TextTruncate.AtEnd
+    selectButton.Position=UDim2.new(1,-161,0,9)
+    local search=rounded(ui("TextBox",frame,{
+        Size=UDim2.new(1,-102,0,31),Position=UDim2.fromOffset(10,53),
+        BackgroundColor3=C.deep,BorderSizePixel=0,TextColor3=C.white,
+        PlaceholderText="Search anime name...",Text="",ClearTextOnFocus=false,
+        Font=Enum.Font.Gotham,TextSize=12,Visible=false
+    }),7)
+    local refresh=button(frame,"REFRESH",UDim2.fromOffset(76,31),UDim2.new(1,-86,0,53))
+    refresh.Visible=false
+    local results=rounded(ui("ScrollingFrame",frame,{
+        Size=UDim2.new(1,-20,0,150),Position=UDim2.fromOffset(10,90),
+        BackgroundColor3=C.deep,BorderSizePixel=0,ScrollBarThickness=4,
+        CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+        ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Visible=false
+    }),7)
+    ui("UIListLayout",results,{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,3)})
+    ui("UIPadding",results,{PaddingTop=UDim.new(0,4),PaddingBottom=UDim.new(0,4),PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4)})
+    local expanded=false
+    local entries={}
+    local function expand(value)
+        expanded=value
+        frame.Size=UDim2.new(1,-2,0,value and 250 or 49)
+        search.Visible=value;refresh.Visible=value;results.Visible=value
+        if not value then search:ReleaseFocus() end
+    end
+    local function render()
+        for _,child in ipairs(results:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+        local query=search.Text:lower():match("^%s*(.-)%s*$") or ""
+        local count=0
+        for _,entry in ipairs(entries) do
+            if query=="" or entry.label:lower():find(query,1,true) or tostring(entry.id):lower():find(query,1,true) then
+                count+=1
+                local b=button(results,entry.label,UDim2.new(1,-2,0,31))
+                b.LayoutOrder=count;b.TextTruncate=Enum.TextTruncate.AtEnd;b.TextXAlignment=Enum.TextXAlignment.Left
+                b.Activated:Connect(function()
+                    if not alive or not expanded then return end
+                    selectButton.Text=entry.name
+                    call(callback,entry.id)
+                    expand(false)
+                end)
+            end
+        end
+        if count==0 then
+            local empty=label(results,#entries==0 and "No units loaded - refresh" or "No matching units",UDim2.new(1,-4,0,32),nil,11)
+            empty.TextColor3=C.muted
+        end
+        results.CanvasPosition=Vector2.zero
+    end
+    local function reload()
+        local ok,value=pcall(provider)
+        entries=ok and type(value)=="table" and value or {}
+        if alive and results.Parent then render() end
+    end
+    on(selectButton.Activated,function()
+        expand(not expanded)
+        if expanded then reload() end
+    end)
+    on(refresh.Activated,reload)
+    on(search:GetPropertyChangedSignal("Text"),function() if expanded then render() end end)
+    return selectButton
+end
 function Hub:Textbox(tab, name, placeholder, default, callback)
     local box = rounded(ui("TextBox", card(pageFor(tab), name), {
         Size = UDim2.fromOffset(150, 30),
@@ -2193,8 +2280,8 @@ local Hub = AgonyUI.Create({
     HideUsername = true,
     DiscordURL = "https://discord.gg/PNrfkj73eT",
     TikTokURL = "https://www.tiktok.com/@mrpopscle12?is_from_webapp=1&sender_device=pc",
-    Tabs = {"Home", "Farm", "Packs", "Progress", "Dungeon", "Settings"},
-    Descriptions = {Farm = "Auto Steal / Treadmill", Packs = "Open mature packs", Progress = "Upgrades / Gear / Rebirth", Dungeon = "Readiness check", Settings = "Preferences"},
+    Tabs = {"Home", "Farm", "Packs", "Progress", "Settings"},
+    Descriptions = {Farm = "Auto Steal / Treadmill", Packs = "Open mature packs", Progress = "Upgrades / Gear / Rebirth", Settings = "Preferences"},
     OpenOnLoad = true,
     LoadingTime = 10,
     Logo = "",
@@ -2250,22 +2337,6 @@ end
 Hub:Dropdown("Farm","Pack Rarity",rarityChoices,"All",function(value) filters.rarity=value end)
 Hub:Dropdown("Farm","Pack Mutation",{"All","Normal","Gold","Emerald","Diamond","Cursed","Transcendent","Glitched","Mystic","Demonic"},"All",function(value) filters.mutation=value end)
 Hub:Textbox("Farm","Minimum Luck","0 = All","0",function(value) filters.luck=math.max(0,tonumber(value:gsub("^%s*[xX]","")) or 0) end)
-local runSpeedLabel=Hub:Label("Farm","Run Speed (actual / config)","Waiting")
-local leaderboardLabel=Hub:Label("Farm","Leaderboard Speed","Waiting")
-local slowModeLabel=Hub:Label("Farm","Slow Mode","Waiting")
-task.spawn(function()
-    while not disposed do
-        local earned=earnedSpeed()
-        local raw,display=leaderboardSpeed()
-        local h=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        local slow=slowMode()
-        setStatus(leaderboardLabel,raw and display or "Waiting")
-        setStatus(slowModeLabel,slow==nil and "Unknown" or slow and "ON" or "OFF")
-        setStatus(runSpeedLabel,earned and h and string.format("%.1f / %.1f",h.WalkSpeed,earned) or "Waiting")
-        task.wait(1)
-    end
-end)
-statusLabel = Hub:Label("Farm", "Status", "Idle")
 Hub:Section("Farm","Packs",false)
 setPlaceToggle=Hub:Toggle("Farm","Auto Place",false,function(enabled)
     if disposed then return end
@@ -2278,12 +2349,9 @@ setPlaceToggle=Hub:Toggle("Farm","Auto Place",false,function(enabled)
     end
     setStatus(placeStatusLabel,enabled and "Starting" or "Idle")
 end)
-placeStatusLabel=Hub:Label("Farm","Place Status","Idle")
 Hub:Toggle("Farm","Equip Best",false,function(enabled) equipRequested=enabled;setStatus(equipStatusLabel,enabled and "Starting" or "Idle") end)
-equipStatusLabel=Hub:Label("Farm","Equip Status","Idle")
 Hub:Section("Farm","Upgrades",false)
 Hub:Toggle("Farm","Upgrade All",false,function(enabled) upgradeRequested=enabled;setStatus(upgradeStatusLabel,enabled and "Starting" or "Idle") end)
-upgradeStatusLabel=Hub:Label("Farm","Upgrade Status","Idle")
 Hub:Section("Farm", "Treadmill", false)
 setTreadmillToggle = Hub:Toggle("Farm", "Auto Treadmill", false, function(enabled)
     if disposed then return end
@@ -2309,11 +2377,8 @@ Hub:Toggle("Farm", "Auto Boost", false, function(enabled)
     boostEnabled = enabled
     resetBoost()
 end)
-treadmillStatusLabel = Hub:Label("Farm", "Treadmill Status", "Idle")
-Hub:Section("Settings", "Preferences", false)
-Hub:Label("Settings","Additional logic source","Tora IsMe / BigFroot")
 local function addRecoveredFeatures(Hub)
-    local enabled,labels,cache={},{},{}
+    local enabled,cache={},{}
     local effects=setmetatable({},{__mode="k"})
     local function moduleAt(parent,name)
         if not parent then return nil end
@@ -2337,11 +2402,16 @@ local function addRecoveredFeatures(Hub)
         if ok then return value end
     end
     local function num(key) return tonumber(data(key)) end
-    local function status(key,value) setStatus(labels[key],value) end
+    local lastMessages={}
+    local function status(key,value)
+        if lastMessages[key]~=value then
+            lastMessages[key]=value
+            log(tostring(key)..": "..tostring(value))
+        end
+    end
     local function success(ok,result) return ok and type(result)=="table" and result.Success==true end
     local function add(tab,key,name)
         Hub:Toggle(tab,name,false,function(value) enabled[key]=value;status(key,value and "Waiting" or "Idle") end)
-        labels[key]=Hub:Label(tab,name.." Status","Idle")
     end
     local function request(key,group,name,...)
         if not enabled[key] or disposed then return end
@@ -2487,6 +2557,25 @@ local function addRecoveredFeatures(Hub)
         if rollToggle[key] then rollToggle[key](false) end
         status(key,message)
     end
+    local function inventoryUnits()
+        local entries={}
+        local inventory=data("Inventory")
+        local packsCfg=config("PacksConfig")
+        if type(inventory)~="table" or type(inventory.Packs)~="table" or not packsCfg or type(packsCfg.IsCharacter)~="function" then return entries end
+        for _,record in pairs(inventory.Packs) do
+            if type(record)=="table" and record.Id~=nil and type(record.CharacterName)=="string" then
+                local ok,isCharacter=pcall(packsCfg.IsCharacter,record)
+                if ok and isCharacter==true then
+                    local name=record.CharacterName
+                    local id=tostring(record.Id)
+                    local details=table.concat({name,tostring(record.Mutation or "Normal"),"Grade: "..tostring(record.Grade or "-"),"Trait: "..tostring(record.Trait or "-"),record.Locked==true and "Locked" or (record.RelativeX~=nil and "Placed" or "Inventory"),"#"..id:sub(-6)}," | ")
+                    table.insert(entries,{id=id,name=name,label=details})
+                end
+            end
+        end
+        table.sort(entries,function(a,b) if a.name:lower()~=b.name:lower() then return a.name:lower()<b.name:lower() end;return a.id<b.id end)
+        return entries
+    end
     local function rollStep(key)
         if os.clock()<(rollNext[key] or 0) then return end
         local grade=key=="grade"
@@ -2496,10 +2585,10 @@ local function addRecoveredFeatures(Hub)
         if not cfg or type(cfg.Order)~="table" or not packsCfg or type(packsCfg.IsCharacter)~="function" or type(inventory)~="table" or type(inventory.Packs)~="table" then status(key,"Data not ready");return end
         local id,target=rollId[key],rollTarget[key]
         local targetRank=table.find(cfg.Order,target)
-        if id=="" or not targetRank then stopRoll(key,"Choose unit ID and target");return end
+        if id=="" or not targetRank then stopRoll(key,"Choose anime and target");return end
         local record
         for _,item in pairs(inventory.Packs) do
-            if type(item)=="table" and item.Id==id then record=item;break end
+            if type(item)=="table" and item.Id~=nil and tostring(item.Id)==id then record=item;break end
         end
         if not record or record.Locked==true then stopRoll(key,"Unit missing or locked");return end
         local good,isUnit=pcall(packsCfg.IsCharacter,record)
@@ -2515,7 +2604,7 @@ local function addRecoveredFeatures(Hub)
         local cost=tonumber(cfg.RollCost) or (grade and 100 or 1)
         if not balance or balance<cost then stopRoll(key,"Insufficient currency");return end
         rollCount[key]+=1
-        local ok,result=request(key,grade and "Grades" or "Traits","Roll",id)
+        local ok,result=request(key,grade and "Grades" or "Traits","Roll",record.Id)
         if not success(ok,result) then stopRoll(key,"Roll not confirmed; stopped");return end
         if reached(result[field]) then stopRoll(key,"Target reached: "..tostring(result[field]));return end
         status(key,tostring(result[field] or "Roll confirmed").." | "..rollCount[key].."/"..rollLimit[key])
@@ -2523,7 +2612,10 @@ local function addRecoveredFeatures(Hub)
     end
     local function addRoll(key,title,cfgName)
         Hub:Section("Progress",title.." (uses currency)",false)
-        Hub:Textbox("Progress",title.." Unit ID","Exact unit ID","",function(value) rollId[key]=value:match("^%s*(.-)%s*$") or "" end)
+        Hub:SearchSelect("Progress",title.." Unit",inventoryUnits,function(id)
+            if enabled[key] then stopRoll(key,"Selection changed") end
+            rollId[key]=id
+        end)
         Hub:Dropdown("Progress",title.." Target",optionList(config(cfgName),"Order","Select target"),"Select target",function(value) rollTarget[key]=value end)
         Hub:Textbox("Progress",title.." Max Rolls","1-100",10,function(value) rollLimit[key]=math.clamp(math.floor(tonumber(value) or 10),1,100) end)
         rollToggle[key]=Hub:Toggle("Progress","Auto "..title,false,function(value)
@@ -2531,7 +2623,6 @@ local function addRecoveredFeatures(Hub)
             if value then rollCount[key]=0;rollNext[key]=0 end
             status(key,value and "Waiting" or "Idle")
         end)
-        labels[key]=Hub:Label("Progress",title.." Status","Idle")
     end
     local function restoreEffects()
         for object,old in pairs(effects) do if object.Parent then pcall(function() object.Enabled=old end) end end
@@ -2544,7 +2635,6 @@ local function addRecoveredFeatures(Hub)
     end
     Hub:Section("Packs","Pack opening",false)
     add("Packs","open","Auto Open")
-    Hub:Label("Packs","Opening mode","Mature packs on own plot")
     local weatherOptions={"Any active weather"}
     local eventCfg=config("MutationEventConfig")
     if eventCfg and type(eventCfg.Events)=="table" then
@@ -2555,7 +2645,6 @@ local function addRecoveredFeatures(Hub)
     end
     Hub:Toggle("Packs","Open During Weather Only",false,function(value) weatherOnly=value end)
     Hub:Dropdown("Packs","Opening Weather",weatherOptions,weatherOptions[1],function(value) weatherChoice=value end)
-    local weatherLabel=Hub:Label("Packs","Active Weather","None / unavailable")
     Hub:Section("Progress","Individual upgrades",false)
     add("Progress","base","Auto Base Upgrade")
     add("Progress","luck","Auto Luck Upgrade")
@@ -2577,7 +2666,6 @@ local function addRecoveredFeatures(Hub)
         local ok,result=invoke("Settings","Update",{Id="CameraShake",Value=not value})
         if not ok or result~=(not value) then warn("[AGONY] Camera shake setting not confirmed") end
     end)
-    local incomeLabel=Hub:Label("Progress","Estimated Full Income/s","Unavailable")
     local jobs={
         {"open",3,autoOpen},
         {"gear",10,function() if config("ItemConfig") then request("gear","Items","EquipBest") else status("gear","Config unavailable") end end},
@@ -2609,7 +2697,6 @@ local function addRecoveredFeatures(Hub)
                     if not ok then report("shop_"..kind,err) end
                 end
             end
-            setStatus(weatherLabel,activeWeather() or "None / unavailable")
             if enabled.graphics and not disposed then
                 for _,object in ipairs(workspace:GetDescendants()) do
                     if disposed or not enabled.graphics then break end
@@ -2619,108 +2706,12 @@ local function addRecoveredFeatures(Hub)
                     end
                 end
             end
-            local cfg=config("CharacterConfig")
-            local rate=cfg and cfg.OfflineIncome and tonumber(cfg.OfflineIncome.Rate)
-            local offline=num("OfflineIncomePerSecond")
-            if rate and rate>0 and offline then setStatus(incomeLabel,string.format("%.3g",offline/rate)) end
             task.wait(1)
         end
         restoreEffects()
     end)
 end
 addRecoveredFeatures(Hub)
-local function addDungeonReadiness(hub)
-    local tab="Dungeon"
-    hub:Section(tab,"Dungeon diagnostics",false)
-    hub:Label(tab,"Universe ID",tostring(GameId))
-    hub:Label(tab,"Place ID",tostring(PlaceId))
-    hub:Label(tab,"Location",PlaceLabel)
-    local overall=hub:Label(tab,"Auto Dungeon","Not implemented")
-    local configs=hub:Label(tab,"Dungeon modules","Not checked")
-    local names=hub:Label(tab,"Dungeon choices","Not checked")
-    local minimum=hub:Label(tab,"Required Speed","Not checked")
-    local portal=hub:Label(tab,"Portal status","Not checked")
-    local party=hub:Label(tab,"Party remotes","Not checked")
-    local events=hub:Label(tab,"Event binding","Unverified")
-    hub:Label(tab,"Argument encoding","Unverified")
-    hub:Label(tab,"Cross-place reload","Unverified")
-    local checking=false
-    local function check()
-        if checking or disposed then return end
-        checking=true
-        setStatus(overall,"Checking...")
-        task.spawn(function()
-            local ok,err=pcall(function()
-                local shared=RS:FindFirstChild("Shared")
-                local cfg=shared and shared:FindFirstChild("Configs")
-                local util=shared and shared:FindFirstChild("Utilities")
-                local modules=shared and shared:FindFirstChild("Modules")
-                local receiver=modules and modules:FindFirstChild("DataReceiver")
-                local expected={{cfg,"TowerConfig"},{cfg,"DungeonTreadmillConfig"},{util,"DungeonUtil"},{util,"TowerUtil"},{receiver,"PlayerData"},{receiver,"ServerData"}}
-                local count=0
-                local prefix="[AGONY Dungeon V36] "
-                print(prefix.."Read-only check; GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
-                for _,entry in ipairs(expected) do
-                    local instance=entry[1] and entry[1]:FindFirstChild(entry[2])
-                    local present=instance~=nil and instance:IsA("ModuleScript")
-                    if present then count+=1 end
-                    print(prefix..entry[2]..": "..(present and "present" or "missing"))
-                end
-                setStatus(configs,tostring(count).."/6 present")
-                local tower=cfg and cfg:FindFirstChild("TowerConfig")
-                local towerData
-                if tower and tower:IsA("ModuleScript") then
-                    local loaded,value=pcall(require,tower)
-                    if loaded and type(value)=="table" then towerData=value end
-                end
-                local choices={}
-                if towerData and type(towerData.Dungeons)=="table" then
-                    for key in pairs(towerData.Dungeons) do
-                        if type(key)=="string" then table.insert(choices,key) end
-                    end
-                end
-                table.sort(choices)
-                setStatus(names,#choices>0 and tostring(#choices).." found" or "Unavailable")
-                for _,name in ipairs(choices) do print(prefix.."Dungeon: "..name) end
-                local required=towerData and type(towerData.Portal)=="table" and tonumber(towerData.Portal.MinimumSpeed)
-                setStatus(minimum,required and string.format("%.4g",required) or "50B (fallback)")
-                local dungeon=util and util:FindFirstChild("DungeonUtil")
-                setStatus(portal,"Unavailable")
-                if dungeon and dungeon:IsA("ModuleScript") then
-                    local loaded,value=pcall(require,dungeon)
-                    if loaded and type(value)=="table" and type(value.GetPortal)=="function" then
-                        local success,open,remaining=pcall(value.GetPortal,workspace:GetServerTimeNow())
-                        if success and type(open)=="boolean" then
-                            setStatus(portal,open and "Open" or "Closed")
-                            print(prefix.."Portal="..tostring(open).." | extra="..tostring(remaining))
-                        else
-                            setStatus(portal,"Not confirmed")
-                        end
-                    end
-                end
-                local found=0
-                for _,name in ipairs({"SetTeam","Open","Start","Leave"}) do
-                    local instance=remote("DungeonParty",name)
-                    local expectedClass=name=="Leave" and "RemoteEvent" or "RemoteFunction"
-                    local matched=instance and instance:IsA(expectedClass)
-                    if matched then found+=1 end
-                    print(prefix.."DungeonParty."..name..": "..(instance and instance.ClassName or "missing"))
-                end
-                setStatus(party,tostring(found).."/4 matched")
-                setStatus(events,"Unverified")
-                setStatus(overall,"Bindings incomplete")
-                print(prefix.."No remote requests sent. Event subscription, serialization and cross-place reload remain unverified.")
-            end)
-            checking=false
-            if not ok then
-                setStatus(overall,"Check failed")
-                warn("[AGONY Dungeon V36] "..tostring(err))
-            end
-        end)
-    end
-    hub:Button(tab,"Check Dungeon Setup","CHECK",check)
-end
-addDungeonReadiness(Hub)
 Hub:Button("Settings", "Unload UI", "UNLOAD", function()
     controller.Stop()
     Hub:Destroy()
@@ -2809,4 +2800,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V36 ready. All automation OFF by default.")
+print("[AGONY HUB] V37 ready. All automation OFF by default.")
