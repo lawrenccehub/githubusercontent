@@ -1,5 +1,12 @@
 if not game:IsLoaded() then game.Loaded:Wait() end
-if game.PlaceId~=133151378618377 then warn("[AGONY HUB] Unsupported place");return end
+local GameId,PlaceId=game.GameId,game.PlaceId
+local IsAnimePack=GameId==10701622575
+local IsMain=IsAnimePack and PlaceId==133151378618377
+local IsDungeonCandidate=IsAnimePack and PlaceId==135412798316370
+local IsInfinityCastleCandidate=IsAnimePack and PlaceId==123202665987553
+local PlaceLabel=IsMain and "Main Game" or IsDungeonCandidate and "Double Dungeon (candidate)" or IsInfinityCastleCandidate and "Infinity Castle (candidate)" or IsAnimePack and "Unknown sub-place" or "Unsupported universe"
+print("[AGONY V34] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
+if not IsMain then warn("[AGONY V34] Main-place features disabled; sub-place bindings unverified");return end
 local CONFIG = {
     Stage = 5,
     Stage5Wall = CFrame.new(2056.2998,107.382462,-439.153076,0,0,1,0,-1,0,1,0,0),
@@ -26,8 +33,6 @@ local CONFIG = {
     RetryDelay = 0.25,
     SafeZone = CFrame.new(1196.72034, 67.0762939, -372.415588, -1, 0, 0, 0, 1, 0, 0, 0, -1),
     SafeZoneHeightOffset = 0,
-    ReturnDepth = 12,
-    MinimumWorldClearance = 25,
     TreadmillSearchInterval = 1,
     TreadmillSeatOffset = 2.5,
     TreadmillArrivalRadius = 1.5,
@@ -81,13 +86,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V33] " .. tostring(message))
+    print("[AGONY Farm V34] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V33] " .. tostring(message))
+        warn("[AGONY Farm V34] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -95,45 +100,7 @@ local function releasePrompt()
     activePrompt = nil
     if prompt then pcall(function() prompt:InputHoldEnd() end) end
 end
-local returnCollision
-local function restoreReturnCollision()
-    local state=returnCollision
-    returnCollision=nil
-    if not state then return end
-    if state.connection then state.connection:Disconnect() end
-    for part,old in pairs(state.parts) do
-        if part.Parent then pcall(function() part.CanCollide=old end) end
-    end
-    table.clear(state.parts)
-end
-local function beginReturnCollision(character)
-    restoreReturnCollision()
-    if not character or not requested or disposed then return false end
-    local state={character=character,parts={}}
-    returnCollision=state
-    local function apply()
-        if returnCollision~=state then return end
-        if disposed or not requested or not running or player.Character~=character then
-            restoreReturnCollision()
-            return
-        end
-        for _,part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if state.parts[part]==nil then state.parts[part]=part.CanCollide end
-                if part.CanCollide then part.CanCollide=false end
-            end
-        end
-    end
-    local ok,err=pcall(apply)
-    if not ok then restoreReturnCollision();report("return_collision",err);return false end
-    state.connection=MovementRunService.PreSimulation:Connect(function()
-        local success,message=pcall(apply)
-        if not success then restoreReturnCollision();report("return_collision",message) end
-    end)
-    return true
-end
 local function pauseWorker()
-    restoreReturnCollision()
     requested = false
     running = false
     if activeTween then pcall(function() activeTween:Cancel() end) end
@@ -457,93 +424,56 @@ local function returnToSafeZone()
         return true
     end
     if (hrp.Position - target.Position).Magnitude > CONFIG.MoveTolerance then
-        local origin=hrp.Position
-        local floorY=math.min(origin.Y,target.Position.Y)
-        local stage=stageFolder()
-        local area=stage and stage.Parent and stage.Parent:FindFirstChild("Area")
-        if area and area:IsA("BasePart") then floorY=math.min(floorY,area.Position.Y-area.Size.Y*0.5) end
-        if safe and safe:IsA("BasePart") then floorY=math.min(floorY,safe.Position.Y-safe.Size.Y*0.5) end
-        local lowerY=floorY-CONFIG.ReturnDepth
-        local route={}
-        if CONFIG.Stage==5 then
-            if stage5AttemptedCarry~=carryId then
-                stage5AttemptedCarry=carryId
-                local wall=CONFIG.Stage5Wall
-                local interior=area and area:IsA("BasePart") and area.Position or origin
-                local localX=wall:PointToObjectSpace(interior).X
-                if math.abs(localX)<0.01 then localX=wall:PointToObjectSpace(origin).X end
-                local side=localX>=0 and -1 or 1
-                local point=wall:PointToWorldSpace(Vector3.new(side*(CONFIG.Stage5WallHalfWidth+CONFIG.Stage5SideClearance),0,0))
-                local destination=Vector3.new(point.X,wall.Position.Y,point.Z)
-                if not running or not requested or root()~=hrp or not observeCarry() then return end
-                publish("Stage 5 - side teleport")
-                log("Stage 5 side target: "..tostring(destination))
-                hrp.CFrame=CFrame.new(destination)*hrp.CFrame.Rotation
+        if CONFIG.Stage==5 and stage5AttemptedCarry~=carryId then
+            stage5AttemptedCarry=carryId
+            local origin=hrp.Position
+            local stage=stageFolder()
+            local area=stage and stage.Parent and stage.Parent:FindFirstChild("Area")
+            local wall=CONFIG.Stage5Wall
+            local interior=area and area:IsA("BasePart") and area.Position or origin
+            local localX=wall:PointToObjectSpace(interior).X
+            if math.abs(localX)<0.01 then localX=wall:PointToObjectSpace(origin).X end
+            local side=localX>=0 and -1 or 1
+            local point=wall:PointToWorldSpace(Vector3.new(side*(CONFIG.Stage5WallHalfWidth+CONFIG.Stage5SideClearance),0,0))
+            local destination=Vector3.new(point.X,wall.Position.Y,point.Z)
+            local function teleportOnce(position,message,checkTime)
+                if not running or not requested or root()~=hrp then return false,"interrupted" end
+                local proceed,reason=observeCarry()
+                if not proceed then return false,reason end
+                publish(message)
+                hrp.CFrame=CFrame.new(position)*hrp.CFrame.Rotation
                 hrp.AssemblyLinearVelocity=Vector3.zero
-                local deadline=os.clock()+CONFIG.Stage5TeleportCheck
-                while os.clock()<deadline do
+                local deadline=os.clock()+checkTime
+                repeat
                     MovementRunService.Heartbeat:Wait()
-                    if not running or not requested or root()~=hrp then return end
-                    local proceed,reason=observeCarry()
-                    if not proceed then
-                        publish(reason=="carry_cleared" and "Pack released - delivery not verified" or "Return interrupted")
-                        return
-                    end
-                    local displacement=hrp.Position-destination
-                    if Vector2.new(displacement.X,displacement.Z).Magnitude>CONFIG.MovementCorrectionTolerance then
+                    if not running or not requested or root()~=hrp then return false,"interrupted" end
+                    proceed,reason=observeCarry()
+                    if not proceed then return false,reason end
+                    local displacement=hrp.Position-position
+                    if Vector2.new(displacement.X,displacement.Z).Magnitude>CONFIG.MovementCorrectionTolerance or math.abs(displacement.Y)>CONFIG.MovementCorrectionTolerance then
                         recoveryUntil=os.clock()+CONFIG.RecoveryDelay
-                        publish("Side teleport rejected")
-                        report("stage5_teleport","Position correction detected; no repeat teleport for this pack.")
-                        return
+                        return false,"position_changed"
                     end
-                end
-                log("Stage 5 side teleport retained during local check")
-                origin=hrp.Position
-                table.insert(route,{CFrame.new(target.Position.X,origin.Y,destination.Z),"Returning along outside wall"})
+                until os.clock()>=deadline
+                return true
             end
-            table.insert(route,{target,"Returning to SafeZone"})
-        elseif lowerY>workspace.FallenPartsDestroyHeight+CONFIG.MinimumWorldClearance then
-            table.insert(route,{CFrame.new(origin.X,lowerY,origin.Z),"Descending"})
-            table.insert(route,{CFrame.new(target.Position.X,lowerY,target.Position.Z),"Returning below map"})
-            table.insert(route,{target,"Ascending to SafeZone"})
+            local reached,reason=teleportOnce(destination,"Stage 5 - side teleport",0.1)
+            if reached then reached,reason=teleportOnce(target.Position,"Stage 5 - SafeZone teleport",CONFIG.Stage5TeleportCheck) end
+            if not reached and reason~="carry_cleared" then
+                publish("Teleport interrupted")
+                report("stage5_teleport","Stage 5 teleport interrupted: "..tostring(reason).."; no repeat teleport for this pack.")
+                return
+            end
         else
-            report("return_depth","Below-map route too close to world fall limit; using normal return.")
-            table.insert(route,{target,"Returning to SafeZone"})
-        end
-        if not beginReturnCollision(player.Character) then
-            publish("Return collision unavailable")
-            return
-        end
-        log("Return collision disabled locally")
-        local ok,completed=pcall(function()
-            for _,step in ipairs(route) do
-                local proceed, reason=observeCarry()
-                if not proceed then
-                    if reason=="carry_cleared" then break end
-                    publish("Return interrupted")
-                    return false
-                end
-                if not running or root()~=hrp then return false end
-                publish(step[2])
-                local reached, moveReason=tweenTo(step[1],observeCarry)
-                if not running or root()~=hrp then return false end
-                if moveReason=="carry_cleared" then break end
-                if not reached then
-                    publish("Return incomplete")
-                    report("position","Return movement interrupted; no final position snap applied.")
-                    return false
-                end
+            publish("Returning to SafeZone")
+            local reached,reason=tweenTo(target,observeCarry)
+            if not running or root()~=hrp then return end
+            if not reached and reason~="carry_cleared" then
+                publish("Return incomplete")
+                report("position","Return movement interrupted; no forced position correction.")
+                return
             end
-            return true
-        end)
-        restoreReturnCollision()
-        if not ok then
-            if activeTween then pcall(function() activeTween:Cancel() end);activeTween=nil end
-            publish("Return error - see console")
-            report("return_route",completed)
-            return
         end
-        if not completed then return end
     end
     if clearedDistance == nil then
         publish("Waiting at SafeZone")
@@ -2616,6 +2546,9 @@ addRecoveredFeatures(Hub)
 local function addDungeonReadiness(hub)
     local tab="Dungeon"
     hub:Section(tab,"Dungeon diagnostics",false)
+    hub:Label(tab,"Universe ID",tostring(GameId))
+    hub:Label(tab,"Place ID",tostring(PlaceId))
+    hub:Label(tab,"Location",PlaceLabel)
     local overall=hub:Label(tab,"Auto Dungeon","Not implemented")
     local configs=hub:Label(tab,"Dungeon modules","Not checked")
     local names=hub:Label(tab,"Dungeon choices","Not checked")
@@ -2639,8 +2572,8 @@ local function addDungeonReadiness(hub)
                 local receiver=modules and modules:FindFirstChild("DataReceiver")
                 local expected={{cfg,"TowerConfig"},{cfg,"DungeonTreadmillConfig"},{util,"DungeonUtil"},{util,"TowerUtil"},{receiver,"PlayerData"},{receiver,"ServerData"}}
                 local count=0
-                local prefix="[AGONY Dungeon V33] "
-                print(prefix.."Read-only check; PlaceId="..tostring(game.PlaceId))
+                local prefix="[AGONY Dungeon V34] "
+                print(prefix.."Read-only check; GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
                 for _,entry in ipairs(expected) do
                     local instance=entry[1] and entry[1]:FindFirstChild(entry[2])
                     local present=instance~=nil and instance:IsA("ModuleScript")
@@ -2695,7 +2628,7 @@ local function addDungeonReadiness(hub)
             checking=false
             if not ok then
                 setStatus(overall,"Check failed")
-                warn("[AGONY Dungeon V33] "..tostring(err))
+                warn("[AGONY Dungeon V34] "..tostring(err))
             end
         end)
     end
@@ -2720,7 +2653,6 @@ task.spawn(function()
                 if requested then return cycle() end
                 return false
             end)
-            restoreReturnCollision()
             if not ok then
                 releasePrompt()
                 if activeTween then pcall(function() activeTween:Cancel() end); activeTween = nil end
@@ -2791,4 +2723,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V33 ready. All automation OFF by default.")
+print("[AGONY HUB] V34 ready. All automation OFF by default.")
