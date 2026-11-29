@@ -5,24 +5,16 @@ local IsMain=IsAnimePack and PlaceId==133151378618377
 local IsDungeonCandidate=IsAnimePack and PlaceId==135412798316370
 local IsInfinityCastleCandidate=IsAnimePack and PlaceId==123202665987553
 local PlaceLabel=IsMain and "Main Game" or IsDungeonCandidate and "Double Dungeon (candidate)" or IsInfinityCastleCandidate and "Infinity Castle (candidate)" or IsAnimePack and "Unknown sub-place" or "Unsupported universe"
-print("[AGONY V34] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
-if not IsMain then warn("[AGONY V34] Main-place features disabled; sub-place bindings unverified");return end
+print("[AGONY V35] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
+if not IsMain then warn("[AGONY V35] Main-place features disabled; sub-place bindings unverified");return end
 local CONFIG = {
     Stage = 5,
-    Stage5Wall = CFrame.new(2056.2998,107.382462,-439.153076,0,0,1,0,-1,0,1,0,0),
-    Stage5WallHalfWidth = 4.925,
-    Stage5SideClearance = 5,
-    Stage5TeleportCheck = 0.65,
-    MinTweenSpeed = 16,
-    MaxTweenSpeed = 150,
     PickupAckTimeout = 2.5,
-    MinTweenDuration = 0.60,
     PickupDistance = 4,
     PickupTimeout = 8,
     PromptRefreshTimeout = 2,
     CarryConfirmTime = 0.35,
     EmptyConfirmTime = 0.65,
-    MovementCorrectionTolerance = 8,
     RecoveryDelay = 2,
     MoveTolerance = 3,
     ReturnTimeout = 5,
@@ -41,7 +33,7 @@ local CONFIG = {
     BoostScanInterval = 0.08,
 }
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
 local MovementRunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
@@ -79,20 +71,28 @@ end
 local function publishTreadmill(message)
     if treadmillStatusLabel and treadmillStatusLabel.Parent then treadmillStatusLabel.Text = message end
 end
-local activeTween, activePrompt
+local activePrompt
+local activeRunner
+local function stopRun()
+    local run=activeRunner
+    activeRunner=nil
+    if run and run.humanoid.Parent then
+        pcall(function() run.humanoid:Move(Vector3.zero,false);run.humanoid:MoveTo(run.root.Position) end)
+    end
+end
 local recoveryUntil = 0
 local controller = {}
 local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V34] " .. tostring(message))
+    print("[AGONY Farm V35] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V34] " .. tostring(message))
+        warn("[AGONY Farm V35] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -103,7 +103,7 @@ end
 local function pauseWorker()
     requested = false
     running = false
-    if activeTween then pcall(function() activeTween:Cancel() end) end
+    stopRun()
     releasePrompt()
     publish("Idle")
 end
@@ -128,10 +128,40 @@ local function root()
     if not humanoid or humanoid.Health <= 0 then return nil end
     return character:FindFirstChild("HumanoidRootPart")
 end
+local earnedSpeed
+local filters={auto=false,rarity="All",mutation="All",luck=0,configs={}}
+function filters.config(name)
+    if filters.configs[name] then return filters.configs[name] end
+    local shared=RS:FindFirstChild("Shared")
+    local cfg=shared and shared:FindFirstChild("Configs")
+    local module=cfg and cfg:FindFirstChild(name)
+    if not module or not module:IsA("ModuleScript") then return nil end
+    local ok,result=pcall(require,module)
+    if ok and type(result)=="table" then filters.configs[name]=result;return result end
+end
 local function stageFolder()
     local gameFolder = workspace:FindFirstChild("Game")
     local packs = gameFolder and gameFolder:FindFirstChild("Packs")
-    local stage = packs and packs:FindFirstChild("Stage" .. CONFIG.Stage)
+    if not packs then return nil end
+    if filters.auto then
+        local speed=earnedSpeed and earnedSpeed()
+        local cfg=filters.config("StageConfig")
+        if not speed or not cfg or type(cfg.GetEnemyWalkSpeed)~="function" then return nil end
+        local best,bestIndex=nil,0
+        for _,stage in ipairs(packs:GetChildren()) do
+            local index=tonumber(stage.Name:match("^Stage(%d+)$"))
+            local folder=stage:FindFirstChild("SpawnedPacks")
+            if index and index>bestIndex and folder then
+                local ok,required=pcall(cfg.GetEnemyWalkSpeed,stage.Name)
+                local record=type(cfg.Stages)=="table" and cfg.Stages[stage.Name]
+                if (type(record)~="table" or record.RuntimeEnabled~=false) and (index==1 or (ok and tonumber(required) and tonumber(required)<=speed)) then
+                    best,bestIndex=folder,index
+                end
+            end
+        end
+        return best
+    end
+    local stage=packs:FindFirstChild("Stage"..CONFIG.Stage)
     return stage and stage:FindFirstChild("SpawnedPacks")
 end
 local function promptPosition(prompt)
@@ -184,31 +214,63 @@ local function watchPacks(folder)
         freshPacks[child] = nil
     end))
 end
+function filters.matches(model,prompt)
+    local cfg=filters.config("PacksConfig")
+    local record
+    if cfg and type(cfg.Get)=="function" then
+        local ok,value=pcall(cfg.Get,model.Name)
+        if ok and type(value)=="table" then record=value end
+    end
+    local rarity=model:GetAttribute("Rarity") or (record and record.Rarity)
+    if record and cfg and type(cfg.GetRecordRarity)=="function" then
+        local ok,value=pcall(cfg.GetRecordRarity,record)
+        if ok and type(value)=="string" then rarity=value end
+    end
+    local mutation=prompt:GetAttribute("DetailMutation") or model:GetAttribute("Mutation")
+    if type(mutation)~="string" or mutation=="" then mutation="Normal" end
+    local luck
+    if record and cfg and type(cfg.GetDisplayLuck)=="function" then
+        local ok,value=pcall(cfg.GetDisplayLuck,record)
+        if ok then luck=tonumber(value) end
+    end
+    if filters.rarity~="All" and rarity~=filters.rarity then return false end
+    if filters.mutation~="All" and mutation~=filters.mutation then return false end
+    if filters.luck>0 and (not luck or luck<filters.luck) then return false end
+    local rank=cfg and type(cfg.RarityRank)=="table" and rarity and tonumber(cfg.RarityRank[rarity]) or 0
+    return true,luck or 0,rank
+end
 local function choosePack(folder, hrp)
-    local bestModel, bestPrompt, bestDistance = nil, nil, math.huge
-    local bestFresh = false
-    local bestHeight = -math.huge
-    for _, model in ipairs(folder:GetChildren()) do
-        if model:IsA("Model") and model.Name ~= "PackAreaRock" then
-            local prompt = getPrompt(model)
-            local pos = promptPosition(prompt)
+    local bestModel,bestPrompt,bestDistance,bestHeight,bestFresh,bestLuck,bestRank=nil,nil,math.huge,-math.huge,false,-math.huge,-math.huge
+    local filtered=filters.rarity~="All" or filters.mutation~="All" or filters.luck>0
+    for _,model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") and model.Name~="PackAreaRock" then
+            local prompt=getPrompt(model)
+            local pos=promptPosition(prompt)
             if pos then
-                local distance = (hrp.Position - pos).Magnitude
-                local fresh = freshPacks[model] == true
-                local proxy=model:FindFirstChild("ProxyPart")
-                local height=proxy and proxy:IsA("BasePart") and proxy.Position.Y or pos.Y
-                if not bestModel or (fresh and not bestFresh) or (fresh==bestFresh and (height>bestHeight+0.1 or (math.abs(height-bestHeight)<=0.1 and distance<bestDistance))) then
-                    bestModel,bestPrompt,bestDistance=model,prompt,distance
-                    bestFresh,bestHeight=fresh,height
+                local allowed,luck,rank=filters.matches(model,prompt)
+                if allowed then
+                    local distance=(hrp.Position-pos).Magnitude
+                    local fresh=freshPacks[model]==true
+                    local proxy=model:FindFirstChild("ProxyPart")
+                    local height=proxy and proxy:IsA("BasePart") and proxy.Position.Y or pos.Y
+                    local better=not bestModel
+                    if not better then
+                        if filtered then
+                            better=luck>bestLuck or (luck==bestLuck and (rank>bestRank or (rank==bestRank and distance<bestDistance)))
+                        else
+                            better=(fresh and not bestFresh) or (fresh==bestFresh and (height>bestHeight+0.1 or (math.abs(height-bestHeight)<=0.1 and distance<bestDistance)))
+                        end
+                    end
+                    if better then bestModel,bestPrompt,bestDistance,bestHeight,bestFresh,bestLuck,bestRank=model,prompt,distance,height,fresh,luck,rank end
                 end
             end
         end
     end
-    return bestModel, bestPrompt
+    return bestModel,bestPrompt
 end
 local speedCurve = {{0,16},{10,18.8},{10000,36.27},{40000,64.25},{170000,84.97},{700000,101.55},{2500000,117.1},{18000000,134.72},{700000000,157.51},{2500000000,207.25},{10000000000,214},{100000000000,228},{1000000000000,250},{10000000000000,265},{100000000000000,280},{1000000000000000,295},{10000000000000000,310},{100000000000000000,325},{1000000000000000000,340}}
 local speedUnits={K=1e3,M=1e6,B=1e9,T=1e12,QA=1e15,QI=1e18}
-local function earnedSpeed()
+earnedSpeed=function()
     local stats=player:FindFirstChild("leaderstats")
     local stat=stats and stats:FindFirstChild("Speed")
     if not stat then return nil end
@@ -226,65 +288,67 @@ local function earnedSpeed()
     end
     return 340
 end
-local function tweenTo(destination, onStep)
-    local hrp = root()
-    if not running or not hrp then return false, "interrupted" end
-    local origin = hrp.CFrame
-    local distance = (origin.Position - destination.Position).Magnitude
-    if distance <= 0.25 then return true end
-    local goal = CFrame.new(destination.Position) * origin.Rotation
-    local earned = earnedSpeed()
-    if not earned then
-        report("speed", "Leaderboard Speed unavailable; waiting for player data.")
-        return false, "speed_unavailable"
+local function runTo(destination,onStep)
+    local hrp=root()
+    local humanoid=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if not running or not hrp or not humanoid then return false,"interrupted" end
+    local earned=earnedSpeed()
+    if not earned then report("speed","Leaderboard Speed unavailable; waiting for player data.");return false,"speed_unavailable" end
+    local target=destination.Position
+    local run={root=hrp,humanoid=humanoid}
+    activeRunner=run
+    local function finish(ok,reason)
+        if activeRunner==run then stopRun() end
+        return ok,reason
     end
-    local rate = math.clamp(earned, CONFIG.MinTweenSpeed, CONFIG.MaxTweenSpeed)
-    local duration = math.max(CONFIG.MinTweenDuration, distance / rate)
-    local proxy = Instance.new("CFrameValue")
-    proxy.Value = origin
-    local tween = TweenService:Create(proxy, TweenInfo.new(duration, Enum.EasingStyle.Linear), {Value = goal})
-    activeTween = tween
-    local lastWritten = origin.Position
-    local deadline = os.clock() + duration + 5
-    local function finish(ok, reason)
-        if tween.PlaybackState ~= Enum.PlaybackState.Completed then tween:Cancel() end
-        if activeTween == tween then activeTween = nil end
-        proxy:Destroy()
-        return ok, reason
+    local function check()
+        if not running or activeRunner~=run or root()~=hrp or humanoid.Health<=0 then return false,"interrupted" end
+        if onStep then return onStep() end
+        return true
     end
-    tween:Play()
-    while running and root() == hrp and os.clock() < deadline do
-        local dt = MovementRunService.Heartbeat:Wait()
-        if not running or root() ~= hrp or tween.PlaybackState == Enum.PlaybackState.Cancelled then
-            return finish(false, "interrupted")
-        end
-        if onStep then
-            local proceed, reason = onStep()
-            if not proceed then return finish(reason == "in_range", reason or "state_changed") end
-        end
-        local actual = hrp.Position
-        if (actual - lastWritten).Magnitude > CONFIG.MovementCorrectionTolerance then
-            recoveryUntil = os.clock() + CONFIG.RecoveryDelay
-            report("position_jump", "External position change detected; movement cancelled, no snap or correction applied.")
-            return finish(false, "position_changed")
-        end
-        local delta = proxy.Value.Position - actual
-        local maxStep = rate * math.clamp(dt or 0, 0, 0.10)
-        if delta.Magnitude > maxStep and delta.Magnitude > 0 then
-            delta = delta.Unit * maxStep
-        end
-        if delta.Magnitude > 0 then
-            local nextPosition = actual + delta
-            hrp.CFrame = CFrame.new(nextPosition) * origin.Rotation
-            lastWritten = nextPosition
-        else
-            lastWritten = actual
-        end
-        if tween.PlaybackState == Enum.PlaybackState.Completed and (hrp.Position - goal.Position).Magnitude <= 0.25 then
-            return finish(true)
-        end
+    local function near(point,tolerance)
+        local delta=hrp.Position-point
+        return Vector2.new(delta.X,delta.Z).Magnitude<=tolerance and math.abs(delta.Y)<=7
     end
-    return finish(false, "interrupted")
+    local function runLeg(point,tolerance)
+        local progressAt=os.clock()
+        local best=(hrp.Position-point).Magnitude
+        local nextCommand=0
+        local deadline=os.clock()+math.max(5,best/math.max(1,math.min(earned,math.max(1,humanoid.WalkSpeed)))+8)
+        while os.clock()<deadline do
+            local proceed,reason=check()
+            if not proceed then return reason=="in_range",reason end
+            if near(point,tolerance) then return true end
+            local now=os.clock()
+            if now>=nextCommand then humanoid:MoveTo(point);nextCommand=now+0.5 end
+            local distance=(hrp.Position-point).Magnitude
+            if distance<best-0.4 then best=distance;progressAt=now end
+            if now-progressAt>2.5 then return false,"blocked" end
+            MovementRunService.Heartbeat:Wait()
+        end
+        return false,"timeout"
+    end
+    local proceed,reason=check()
+    if not proceed then return finish(reason=="in_range",reason) end
+    if near(target,1.5) then return finish(true) end
+    local reached,why=runLeg(target,1.5)
+    if reached or (why~="blocked" and why~="timeout") then return finish(reached,why) end
+    local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=12})
+    local computed=pcall(function() path:ComputeAsync(hrp.Position,target) end)
+    proceed,reason=check()
+    if not proceed then return finish(reason=="in_range",reason) end
+    if not computed or path.Status~=Enum.PathStatus.Success then return finish(false,"no_path") end
+    for _,waypoint in ipairs(path:GetWaypoints()) do
+        proceed,reason=check()
+        if not proceed then return finish(reason=="in_range",reason) end
+        if waypoint.Action==Enum.PathWaypointAction.Jump then humanoid.Jump=true end
+        reached,why=runLeg(waypoint.Position,2.5)
+        if why=="in_range" then return finish(true,why) end
+        if not reached then return finish(false,why) end
+    end
+    if near(target,2.5) then return finish(true) end
+    reached,why=runLeg(target,1.5)
+    return finish(reached,why)
 end
 local serverData
 local function loadState()
@@ -337,7 +401,7 @@ local function approach(prompt)
     local distance = math.min(CONFIG.PickupDistance, math.max(0.5, prompt.MaxActivationDistance * 0.5))
     local target = pos + horizontal.Unit * distance
     if offset.Magnitude <= math.min(prompt.MaxActivationDistance * 0.8, distance + 2) then return true end
-    return tweenTo(CFrame.new(target), function()
+    return runTo(CFrame.new(target), function()
         if carrying() ~= false then return false, "state_changed" end
         local currentPos = promptPosition(prompt)
         if not currentPos or not prompt.Enabled then return false, "target_changed" end
@@ -351,7 +415,7 @@ local function holdPrompt(prompt)
     local hrp, pos = root(), promptPosition(prompt)
     if not running or not hrp or not pos or not prompt.Enabled then return false end
     if (hrp.Position - pos).Magnitude > prompt.MaxActivationDistance then
-        report("distance", "Outside prompt activation range after tween.")
+        report("distance", "Outside prompt activation range after running.")
         return false
     end
     local state = carrying()
@@ -396,7 +460,6 @@ local function settleAfterDelivery(hrp)
     end
     return false
 end
-local stage5AttemptedCarry
 local function returnToSafeZone()
     if not running then return end
     local confirmed, carryId = waitForState(true, CONFIG.PickupTimeout, CONFIG.CarryConfirmTime)
@@ -424,55 +487,14 @@ local function returnToSafeZone()
         return true
     end
     if (hrp.Position - target.Position).Magnitude > CONFIG.MoveTolerance then
-        if CONFIG.Stage==5 and stage5AttemptedCarry~=carryId then
-            stage5AttemptedCarry=carryId
-            local origin=hrp.Position
-            local stage=stageFolder()
-            local area=stage and stage.Parent and stage.Parent:FindFirstChild("Area")
-            local wall=CONFIG.Stage5Wall
-            local interior=area and area:IsA("BasePart") and area.Position or origin
-            local localX=wall:PointToObjectSpace(interior).X
-            if math.abs(localX)<0.01 then localX=wall:PointToObjectSpace(origin).X end
-            local side=localX>=0 and -1 or 1
-            local point=wall:PointToWorldSpace(Vector3.new(side*(CONFIG.Stage5WallHalfWidth+CONFIG.Stage5SideClearance),0,0))
-            local destination=Vector3.new(point.X,wall.Position.Y,point.Z)
-            local function teleportOnce(position,message,checkTime)
-                if not running or not requested or root()~=hrp then return false,"interrupted" end
-                local proceed,reason=observeCarry()
-                if not proceed then return false,reason end
-                publish(message)
-                hrp.CFrame=CFrame.new(position)*hrp.CFrame.Rotation
-                hrp.AssemblyLinearVelocity=Vector3.zero
-                local deadline=os.clock()+checkTime
-                repeat
-                    MovementRunService.Heartbeat:Wait()
-                    if not running or not requested or root()~=hrp then return false,"interrupted" end
-                    proceed,reason=observeCarry()
-                    if not proceed then return false,reason end
-                    local displacement=hrp.Position-position
-                    if Vector2.new(displacement.X,displacement.Z).Magnitude>CONFIG.MovementCorrectionTolerance or math.abs(displacement.Y)>CONFIG.MovementCorrectionTolerance then
-                        recoveryUntil=os.clock()+CONFIG.RecoveryDelay
-                        return false,"position_changed"
-                    end
-                until os.clock()>=deadline
-                return true
-            end
-            local reached,reason=teleportOnce(destination,"Stage 5 - side teleport",0.1)
-            if reached then reached,reason=teleportOnce(target.Position,"Stage 5 - SafeZone teleport",CONFIG.Stage5TeleportCheck) end
-            if not reached and reason~="carry_cleared" then
-                publish("Teleport interrupted")
-                report("stage5_teleport","Stage 5 teleport interrupted: "..tostring(reason).."; no repeat teleport for this pack.")
-                return
-            end
-        else
-            publish("Returning to SafeZone")
-            local reached,reason=tweenTo(target,observeCarry)
-            if not running or root()~=hrp then return end
-            if not reached and reason~="carry_cleared" then
-                publish("Return incomplete")
-                report("position","Return movement interrupted; no forced position correction.")
-                return
-            end
+        publish("Running to SafeZone")
+        local reached,reason=runTo(target,observeCarry)
+        if not running or root()~=hrp then return end
+        if not reached and reason~="carry_cleared" then
+            publish("Return blocked - retry")
+            recoveryUntil=os.clock()+CONFIG.RecoveryDelay
+            report("position","Return run interrupted: "..tostring(reason))
+            return
         end
     end
     if clearedDistance == nil then
@@ -522,17 +544,16 @@ local function cycle()
     if state == nil then publish("Waiting for data"); report("state", "Replicated carrying state unavailable; no pickup attempted."); return false end
     if state then returnToSafeZone(); return false end
     if not waitForState(false, CONFIG.PickupTimeout, CONFIG.EmptyConfirmTime) then return false end
-    stage5AttemptedCarry=nil
     local folder = stageFolder()
     watchPacks(folder)
     if not folder then
-        publish("Waiting for stage")
+        publish(filters.auto and "No eligible stage / config" or "Waiting for stage")
         report("stage", "Not loaded: Workspace.Game.Packs.Stage" .. CONFIG.Stage .. ".SpawnedPacks")
         return false
     end
     if folder ~= lastFolder then lastFolder = folder; log("Stage resolved: " .. folder:GetFullName()) end
     local model, prompt = choosePack(folder, hrp)
-    if not model then publish("Waiting for packs"); report("pack", "No available pack with enabled StealPrompt in selected stage."); return false end
+    if not model then publish("Waiting for matching packs"); report("pack", "No available pack with enabled StealPrompt in selected stage."); return false end
     freshPacks[model] = nil
     local attempt = 0
     while running do
@@ -547,9 +568,14 @@ local function cycle()
             if carrying() == true then returnToSafeZone(); return true end
             break
         end
-        publish("Moving to pack")
+        publish("Running to pack")
         log("Moving to " .. model.Name .. " (attempt " .. attempt .. ")")
         local approached, reason = approach(prompt)
+        if reason == "blocked" or reason == "timeout" or reason == "no_path" or reason == "speed_unavailable" then
+            recoveryUntil=os.clock()+CONFIG.RecoveryDelay
+            publish("Run paused - "..reason)
+            return false
+        end
         if reason == "position_changed" then
             publish("Movement paused - position changed")
             return false
@@ -782,8 +808,8 @@ local function treadmillCycle()
     end
     if not treadmillArrived then
         if distance > CONFIG.TreadmillArrivalRadius then
-            publishTreadmill("Moving to your treadmill")
-            local reached = tweenTo(target, function()
+            publishTreadmill("Running to your treadmill")
+            local reached = runTo(target, function()
                 if not treadmillRequested or carrying() ~= false then return false, "state_changed" end
                 if isTraining() then return false, "training_started" end
                 if not ownedTreadmillPart(part) or (treadmillDestination(part).Position - target.Position).Magnitude > 2 then
@@ -854,8 +880,8 @@ local function placeCycle()
     if not hrp then return true end
     local size=ground.Size
     local position=ground.CFrame:PointToWorldSpace(Vector3.new((math.random()-.5)*size.X,size.Y/2,(math.random()-.5)*size.Z))
-    setStatus(placeStatusLabel,"Moving to plot")
-    local reached=tweenTo(CFrame.new(position+Vector3.new(0,3,0)), function()
+    setStatus(placeStatusLabel,"Running to plot")
+    local reached=runTo(CFrame.new(position+Vector3.new(0,3,0)), function()
         return placeRequested and not disposed and root()==hrp and ownedPlot()==plot and ground.Parent~=nil and pack.Parent~=nil and carrying()==false
     end)
     nextPlace=os.clock()+1
@@ -2174,10 +2200,34 @@ if packFolder then
 end
 if #stageNumbers==0 then for n=1,10 do table.insert(stageNumbers,n) end end
 table.sort(stageNumbers)
+table.insert(stages,"Auto (Speed)")
 for _,n in ipairs(stageNumbers) do table.insert(stages,"Stage "..n) end
 CONFIG.Stage=table.find(stageNumbers,5) and 5 or stageNumbers[1]
 Hub:Dropdown("Farm", "Select Stage", stages, "Stage "..CONFIG.Stage, function(value)
-    controller.SetStage(tonumber(value:match("%d+")) or 1)
+    filters.auto=value=="Auto (Speed)"
+    if not filters.auto then controller.SetStage(tonumber(value:match("%d+")) or 1) end
+end)
+local rarityChoices={"All"}
+do
+    local cfg=filters.config("PacksConfig")
+    if cfg and type(cfg.RarityRank)=="table" then
+        local ranked={}
+        for name,rank in pairs(cfg.RarityRank) do if type(name)=="string" and type(rank)=="number" and name~="All" then table.insert(ranked,{name,rank}) end end
+        table.sort(ranked,function(a,b) return a[2]<b[2] end)
+        for _,entry in ipairs(ranked) do table.insert(rarityChoices,entry[1]) end
+    end
+end
+Hub:Dropdown("Farm","Pack Rarity",rarityChoices,"All",function(value) filters.rarity=value end)
+Hub:Dropdown("Farm","Pack Mutation",{"All","Normal","Gold","Emerald","Diamond","Cursed","Transcendent","Glitched","Mystic","Demonic"},"All",function(value) filters.mutation=value end)
+Hub:Textbox("Farm","Minimum Luck","0 = All","0",function(value) filters.luck=math.max(0,tonumber(value:gsub("^%s*[xX]","")) or 0) end)
+local runSpeedLabel=Hub:Label("Farm","Run Speed (game / earned)","Waiting")
+task.spawn(function()
+    while not disposed do
+        local earned=earnedSpeed()
+        local h=player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+        setStatus(runSpeedLabel,earned and h and string.format("%.0f / %.0f",h.WalkSpeed,earned) or "Waiting")
+        task.wait(1)
+    end
 end)
 statusLabel = Hub:Label("Farm", "Status", "Idle")
 Hub:Section("Farm","Packs",false)
@@ -2188,7 +2238,7 @@ setPlaceToggle=Hub:Toggle("Farm","Auto Place",false,function(enabled)
     nextPlace=0
     if not enabled and not requested then
         running=false
-        if activeTween then pcall(function() activeTween:Cancel() end) end
+        stopRun()
     end
     setStatus(placeStatusLabel,enabled and "Starting" or "Idle")
 end)
@@ -2215,7 +2265,7 @@ setTreadmillToggle = Hub:Toggle("Farm", "Auto Treadmill", false, function(enable
     else
         treadmillRequested = false
         running = false
-        if activeTween then pcall(function() activeTween:Cancel() end) end
+        stopRun()
         publishTreadmill("Idle")
     end
 end)
@@ -2572,7 +2622,7 @@ local function addDungeonReadiness(hub)
                 local receiver=modules and modules:FindFirstChild("DataReceiver")
                 local expected={{cfg,"TowerConfig"},{cfg,"DungeonTreadmillConfig"},{util,"DungeonUtil"},{util,"TowerUtil"},{receiver,"PlayerData"},{receiver,"ServerData"}}
                 local count=0
-                local prefix="[AGONY Dungeon V34] "
+                local prefix="[AGONY Dungeon V35] "
                 print(prefix.."Read-only check; GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
                 for _,entry in ipairs(expected) do
                     local instance=entry[1] and entry[1]:FindFirstChild(entry[2])
@@ -2628,7 +2678,7 @@ local function addDungeonReadiness(hub)
             checking=false
             if not ok then
                 setStatus(overall,"Check failed")
-                warn("[AGONY Dungeon V34] "..tostring(err))
+                warn("[AGONY Dungeon V35] "..tostring(err))
             end
         end)
     end
@@ -2655,7 +2705,7 @@ task.spawn(function()
             end)
             if not ok then
                 releasePrompt()
-                if activeTween then pcall(function() activeTween:Cancel() end); activeTween = nil end
+                stopRun()
                 if requested then publish("Error - see console") end
                 report("error", nextImmediately)
             end
@@ -2673,7 +2723,7 @@ task.spawn(function()
             running = true
             local ok, err = pcall(treadmillCycle)
             if not ok then
-                if activeTween then pcall(function() activeTween:Cancel() end); activeTween = nil end
+                stopRun()
                 if treadmillRequested then publishTreadmill("Error - see console") end
                 report("treadmill_error", err)
             end
@@ -2723,4 +2773,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V34 ready. All automation OFF by default.")
+print("[AGONY HUB] V35 ready. All automation OFF by default.")
