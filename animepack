@@ -88,13 +88,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V37] " .. tostring(message))
+    print("[AGONY Farm V38] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V37] " .. tostring(message))
+        warn("[AGONY Farm V38] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -1388,11 +1388,35 @@ for i, name in ipairs(names) do
 assert(type(name) == "string" and not tabs[name], "Tab names must be unique strings")
 local b = button(tabScroll, "", UDim2.new(1, -2, 0, 42))
 b.LayoutOrder = i
-local symbols={Home="⌂",Settings="⚙",Main="▦",Farm="◆",Packs="◇",Progress="↑",Dungeon="✦",Egg="◇",Boss="✦",Trade="⇄",Event="★",Island="⌖"}
+local symbols={Home="⌂",Settings="⚙",Main="▦",Shop="◇",Farm="◆",Packs="◇",Progress="↑",Dungeon="✦",Egg="◇",Boss="✦",Trade="⇄",Event="★",Island="⌖"}
 local index = label(b, symbols[name] or string.format("%02d", i), UDim2.fromOffset(34,42), UDim2.fromOffset(7,0), 25)
 index.TextXAlignment=Enum.TextXAlignment.Center
 index.TextColor3 = C.muted
 local tabIcon=addIcon(b,index, (options.TabIcons or {})[name],UDim2.fromOffset(30,30),UDim2.fromOffset(9,6),C.muted)
+local vectorStrokes,vectorLines={},{}
+if name=="Main" or name=="Shop" then
+    index.Visible=false
+    local glyph=ui("Frame",b,{Size=UDim2.fromOffset(30,30),Position=UDim2.fromOffset(9,6),BackgroundTransparency=1,BorderSizePixel=0})
+    local function outlineRect(x,y,w,h,r)
+        local shape=rounded(ui("Frame",glyph,{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,BorderSizePixel=0}),r)
+        table.insert(vectorStrokes,stroke(shape,C.muted,0,2))
+    end
+    local function segment(x1,y1,x2,y2)
+        local dx,dy=x2-x1,y2-y1
+        local line=rounded(ui("Frame",glyph,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromOffset((x1+x2)/2,(y1+y2)/2),Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2),Rotation=math.deg(math.atan2(dy,dx)),BackgroundColor3=C.muted,BorderSizePixel=0}),1)
+        table.insert(vectorLines,line)
+    end
+    if name=="Main" then
+        for _,xy in ipairs({{4,4},{17,4},{4,17},{17,17}}) do outlineRect(xy[1],xy[2],9,9,2) end
+    else
+        outlineRect(4,10,22,16,3)
+        segment(10,10,10,6)
+        segment(10,6,12,3)
+        segment(12,3,18,3)
+        segment(18,3,20,6)
+        segment(20,6,20,10)
+    end
+end
 local text = label(b, name, UDim2.new(1,-65,1,0), UDim2.fromOffset(48,0), 13)
 text.TextTruncate = Enum.TextTruncate.AtEnd
 local rail = rounded(ui("Frame",b,{Size=UDim2.fromOffset(3,28),Position=UDim2.fromOffset(0,7),BackgroundColor3=C.red,BorderSizePixel=0,Visible=false}),2)
@@ -1400,7 +1424,7 @@ local arrow = label(b, ">", UDim2.fromOffset(13,42), UDim2.new(1,-17,0,0),12)
 arrow.TextColor3 = C.muted
 local outline = stroke(b,C.line,0.65)
 tabs[name] = b
-tabDecor[name] = {rail=rail,index=index,arrow=arrow,outline=outline,text=text,icon=tabIcon}
+tabDecor[name] = {rail=rail,index=index,arrow=arrow,outline=outline,text=text,icon=tabIcon,vectorStrokes=vectorStrokes,vectorLines=vectorLines}
 on(b.MouseEnter,function() if not rail.Visible then animate(b,{BackgroundColor3=C.selected:Lerp(C.card,0.55)}) end end)
 on(b.MouseLeave,function() if not rail.Visible then animate(b,{BackgroundColor3=C.card}) end end)
 end
@@ -1821,6 +1845,8 @@ animate(tabs[n],{BackgroundColor3=active and C.selected or C.card})
 animate(decor.outline,{Color=active and C.red or C.line,Transparency=active and 0.12 or 0.65})
 decor.index.TextColor3=active and C.red or C.muted
 if decor.icon then decor.icon.ImageColor3=active and C.red or C.muted end
+for _,edge in ipairs(decor.vectorStrokes or {}) do edge.Color=active and C.red or C.muted end
+for _,edge in ipairs(decor.vectorLines or {}) do edge.BackgroundColor3=active and C.red or C.muted end
 decor.arrow.TextColor3=active and C.red or C.muted
 end
 heading.Text = name
@@ -2280,8 +2306,8 @@ local Hub = AgonyUI.Create({
     HideUsername = true,
     DiscordURL = "https://discord.gg/PNrfkj73eT",
     TikTokURL = "https://www.tiktok.com/@mrpopscle12?is_from_webapp=1&sender_device=pc",
-    Tabs = {"Home", "Farm", "Packs", "Progress", "Settings"},
-    Descriptions = {Farm = "Auto Steal / Treadmill", Packs = "Open mature packs", Progress = "Upgrades / Gear / Rebirth", Settings = "Preferences"},
+    Tabs = {"Home", "Main", "Farm", "Shop", "Settings"},
+    Descriptions = {Main = "Packs / Upgrades / Gear / Rebirth", Farm = "Auto Steal / Treadmill", Shop = "Aura / Coach", Settings = "Preferences"},
     OpenOnLoad = true,
     LoadingTime = 10,
     Logo = "",
@@ -2337,8 +2363,8 @@ end
 Hub:Dropdown("Farm","Pack Rarity",rarityChoices,"All",function(value) filters.rarity=value end)
 Hub:Dropdown("Farm","Pack Mutation",{"All","Normal","Gold","Emerald","Diamond","Cursed","Transcendent","Glitched","Mystic","Demonic"},"All",function(value) filters.mutation=value end)
 Hub:Textbox("Farm","Minimum Luck","0 = All","0",function(value) filters.luck=math.max(0,tonumber(value:gsub("^%s*[xX]","")) or 0) end)
-Hub:Section("Farm","Packs",false)
-setPlaceToggle=Hub:Toggle("Farm","Auto Place",false,function(enabled)
+Hub:Section("Main","Packs",false)
+setPlaceToggle=Hub:Toggle("Main","Auto Place",false,function(enabled)
     if disposed then return end
     if enabled and setTreadmillToggle then setTreadmillToggle(false) end
     placeRequested=enabled
@@ -2349,9 +2375,7 @@ setPlaceToggle=Hub:Toggle("Farm","Auto Place",false,function(enabled)
     end
     setStatus(placeStatusLabel,enabled and "Starting" or "Idle")
 end)
-Hub:Toggle("Farm","Equip Best",false,function(enabled) equipRequested=enabled;setStatus(equipStatusLabel,enabled and "Starting" or "Idle") end)
-Hub:Section("Farm","Upgrades",false)
-Hub:Toggle("Farm","Upgrade All",false,function(enabled) upgradeRequested=enabled;setStatus(upgradeStatusLabel,enabled and "Starting" or "Idle") end)
+Hub:Toggle("Main","Equip Best",false,function(enabled) equipRequested=enabled;setStatus(equipStatusLabel,enabled and "Starting" or "Idle") end)
 Hub:Section("Farm", "Treadmill", false)
 setTreadmillToggle = Hub:Toggle("Farm", "Auto Treadmill", false, function(enabled)
     if disposed then return end
@@ -2546,84 +2570,6 @@ local function addRecoveredFeatures(Hub)
             end
         end
     end
-    local rollId={grade="",trait=""}
-    local rollTarget={grade="Select target",trait="Select target"}
-    local rollLimit={grade=10,trait=10}
-    local rollCount={grade=0,trait=0}
-    local rollToggle={}
-    local rollNext={}
-    local function stopRoll(key,message)
-        enabled[key]=false
-        if rollToggle[key] then rollToggle[key](false) end
-        status(key,message)
-    end
-    local function inventoryUnits()
-        local entries={}
-        local inventory=data("Inventory")
-        local packsCfg=config("PacksConfig")
-        if type(inventory)~="table" or type(inventory.Packs)~="table" or not packsCfg or type(packsCfg.IsCharacter)~="function" then return entries end
-        for _,record in pairs(inventory.Packs) do
-            if type(record)=="table" and record.Id~=nil and type(record.CharacterName)=="string" then
-                local ok,isCharacter=pcall(packsCfg.IsCharacter,record)
-                if ok and isCharacter==true then
-                    local name=record.CharacterName
-                    local id=tostring(record.Id)
-                    local details=table.concat({name,tostring(record.Mutation or "Normal"),"Grade: "..tostring(record.Grade or "-"),"Trait: "..tostring(record.Trait or "-"),record.Locked==true and "Locked" or (record.RelativeX~=nil and "Placed" or "Inventory"),"#"..id:sub(-6)}," | ")
-                    table.insert(entries,{id=id,name=name,label=details})
-                end
-            end
-        end
-        table.sort(entries,function(a,b) if a.name:lower()~=b.name:lower() then return a.name:lower()<b.name:lower() end;return a.id<b.id end)
-        return entries
-    end
-    local function rollStep(key)
-        if os.clock()<(rollNext[key] or 0) then return end
-        local grade=key=="grade"
-        local cfg=config(grade and "GradeConfig" or "TraitConfig")
-        local packsCfg=config("PacksConfig")
-        local inventory=data("Inventory")
-        if not cfg or type(cfg.Order)~="table" or not packsCfg or type(packsCfg.IsCharacter)~="function" or type(inventory)~="table" or type(inventory.Packs)~="table" then status(key,"Data not ready");return end
-        local id,target=rollId[key],rollTarget[key]
-        local targetRank=table.find(cfg.Order,target)
-        if id=="" or not targetRank then stopRoll(key,"Choose anime and target");return end
-        local record
-        for _,item in pairs(inventory.Packs) do
-            if type(item)=="table" and item.Id~=nil and tostring(item.Id)==id then record=item;break end
-        end
-        if not record or record.Locked==true then stopRoll(key,"Unit missing or locked");return end
-        local good,isUnit=pcall(packsCfg.IsCharacter,record)
-        if not good or not isUnit then stopRoll(key,"Not a confirmed unit");return end
-        local field=grade and "Grade" or "Trait"
-        local function reached(value)
-            if grade then return (table.find(cfg.Order,value) or 0)>=targetRank end
-            return value==target
-        end
-        if reached(record[field]) then stopRoll(key,"Target reached");return end
-        if rollCount[key]>=rollLimit[key] then stopRoll(key,"Roll limit reached");return end
-        local balance=num(cfg.DataName or (grade and "Gems" or "TraitRerolls"))
-        local cost=tonumber(cfg.RollCost) or (grade and 100 or 1)
-        if not balance or balance<cost then stopRoll(key,"Insufficient currency");return end
-        rollCount[key]+=1
-        local ok,result=request(key,grade and "Grades" or "Traits","Roll",record.Id)
-        if not success(ok,result) then stopRoll(key,"Roll not confirmed; stopped");return end
-        if reached(result[field]) then stopRoll(key,"Target reached: "..tostring(result[field]));return end
-        status(key,tostring(result[field] or "Roll confirmed").." | "..rollCount[key].."/"..rollLimit[key])
-        rollNext[key]=os.clock()+3
-    end
-    local function addRoll(key,title,cfgName)
-        Hub:Section("Progress",title.." (uses currency)",false)
-        Hub:SearchSelect("Progress",title.." Unit",inventoryUnits,function(id)
-            if enabled[key] then stopRoll(key,"Selection changed") end
-            rollId[key]=id
-        end)
-        Hub:Dropdown("Progress",title.." Target",optionList(config(cfgName),"Order","Select target"),"Select target",function(value) rollTarget[key]=value end)
-        Hub:Textbox("Progress",title.." Max Rolls","1-100",10,function(value) rollLimit[key]=math.clamp(math.floor(tonumber(value) or 10),1,100) end)
-        rollToggle[key]=Hub:Toggle("Progress","Auto "..title,false,function(value)
-            enabled[key]=value
-            if value then rollCount[key]=0;rollNext[key]=0 end
-            status(key,value and "Waiting" or "Idle")
-        end)
-    end
     local function restoreEffects()
         for object,old in pairs(effects) do if object.Parent then pcall(function() object.Enabled=old end) end end
         table.clear(effects)
@@ -2633,8 +2579,7 @@ local function addRecoveredFeatures(Hub)
         oldStop()
         restoreEffects()
     end
-    Hub:Section("Packs","Pack opening",false)
-    add("Packs","open","Auto Open")
+    add("Main","open","Auto Open")
     local weatherOptions={"Any active weather"}
     local eventCfg=config("MutationEventConfig")
     if eventCfg and type(eventCfg.Events)=="table" then
@@ -2643,23 +2588,21 @@ local function addRecoveredFeatures(Hub)
         table.sort(names)
         for _,name in ipairs(names) do table.insert(weatherOptions,name) end
     end
-    Hub:Toggle("Packs","Open During Weather Only",false,function(value) weatherOnly=value end)
-    Hub:Dropdown("Packs","Opening Weather",weatherOptions,weatherOptions[1],function(value) weatherChoice=value end)
-    Hub:Section("Progress","Individual upgrades",false)
-    add("Progress","base","Auto Base Upgrade")
-    add("Progress","luck","Auto Luck Upgrade")
-    add("Progress","tread","Auto Treadmill Upgrade")
-    Hub:Section("Progress","Rebirth resets progression",false)
-    add("Progress","rebirth","Auto Rebirth")
-    Hub:Section("Progress","Gear",false)
-    add("Progress","gear","Equip Best Gears")
-    Hub:Section("Progress","Aura and Coach",false)
-    add("Progress","aurabuy","Auto Buy Aura")
-    add("Progress","auraequip","Auto Equip Aura")
-    add("Progress","coachbuy","Auto Buy Coach")
-    add("Progress","coachequip","Auto Equip Coach")
-    addRoll("grade","Grade","GradeConfig")
-    addRoll("trait","Trait","TraitConfig")
+    Hub:Toggle("Main","Open During Weather Only",false,function(value) weatherOnly=value end)
+    Hub:Dropdown("Main","Opening Weather",weatherOptions,weatherOptions[1],function(value) weatherChoice=value end)
+    Hub:Section("Main","Progression",false)
+    add("Main","rebirth","Auto Rebirth")
+    add("Main","gear","Equip Best Gear")
+    add("Main","base","Auto Base Upgrade")
+    add("Main","luck","Auto Luck Upgrade")
+    add("Main","tread","Auto Treadmill Upgrade")
+    Hub:Toggle("Main","Upgrade All",false,function(value) upgradeRequested=value;setStatus(upgradeStatusLabel,value and "Starting" or "Idle") end)
+    Hub:Section("Shop","Purchase",false)
+    add("Shop","aurabuy","Auto Buy Aura")
+    add("Shop","coachbuy","Auto Buy Coach")
+    Hub:Section("Shop","Equip",false)
+    add("Shop","auraequip","Auto Equip Aura")
+    add("Shop","coachequip","Auto Equip Coach")
     Hub:Section("Settings","Visuals",false)
     Hub:Toggle("Settings","Reduce Visual Effects",false,function(value) enabled.graphics=value;if not value then restoreEffects() end end)
     Hub:Toggle("Settings","No Camera Shake",false,function(value)
@@ -2672,9 +2615,7 @@ local function addRecoveredFeatures(Hub)
         {"base",5,function() paidUpgrade("base","BaseUpgradeConfig","GetPriceForNextLevel","BaseUpgradeLevel","BaseUpgrade","Purchase",{}) end},
         {"luck",5,function() paidUpgrade("luck","LuckMachineConfig","GetPrice","HatchLuckLevel","LuckMachine","Upgrade","One") end},
         {"tread",5,function() if not isTraining() then status("tread","Train on own treadmill");return end;paidUpgrade("tread","TreadmillConfig","GetPriceForNextLevel","TreadmillLevel","Treadmill","Upgrade",{}) end},
-        {"rebirth",10,rebirth},
-        {"grade",3,function() rollStep("grade") end},
-        {"trait",3,function() rollStep("trait") end}
+        {"rebirth",10,rebirth}
     }
     task.spawn(function()
         local due={}
