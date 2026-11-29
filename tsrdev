@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.128",
+"11.9.129",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7080,7 +7080,7 @@ local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
 local lastClickError=nil
-local function nativeClick()
+local function nativeClick(check)
 if UIS:GetFocusedTextBox()then return false,"TEXT INPUT ACTIVE"end
 local camera=workspace.CurrentCamera
 if not camera then return false,"CAMERA NOT READY"end
@@ -7112,6 +7112,7 @@ if type(mousemoveabs)~="function"then return false,"MOVE CURSOR OFF UI"end
 local moved=pcall(mousemoveabs,math.floor(point.X),math.floor(point.Y))
 if not moved then return false,"MOUSE MOVE FAILED"end
 end
+if check and not check()then return false,"WAIT FOR PERFECT"end
 if type(mouse1click)=="function"then
 local ok,err=pcall(mouse1click)
 return ok,err
@@ -7143,6 +7144,7 @@ if ownedMovement then ownedMovement=false;busyMovement=false end
 end
 local function reset()
 originWorld,originPosition=nil,nil
+pendingChestPoint,pendingChestAt=nil,0
 chestAt,returning,mapPendingUntil=nil,false,0
 chestSeen,lastDigAction=false,0
 nextTravel,nextAction=0,0
@@ -7219,12 +7221,14 @@ local function finish(now,state)
 completedMap=mapKey(state)
 completedUntil=now+3
 chestAt=nil
+chestSeen=false
 ownDig=false
-returning=true
+returning=false
 mapPendingUntil=0
 nextAction=0
 nextMap=0
-if eggMode=="Egg"then directReturn()end
+lastDigAction=0
+say("CHECKING MAPS")
 end
 local function tick()
 if blocked()then release(true);say(enabled and"PAUSED"or"OFF");return 0.4 end
@@ -7244,6 +7248,7 @@ local found=tonumber(state and state.Found)or 0
 local now=os.clock()
 local world,replicaWorld=currentWorld(data)
 local hasMap=cfg.HasMap(state)
+local maps=tonumber(data.Items and data.Items.Owned and data.Items.Owned[cfg.MapItem])or 0
 local gui=pg:FindFirstChild("TreasureDig")
 local digging=(gui and gui:IsA("ScreenGui")and gui.Enabled)or player:GetAttribute("DiggingActive")==true
 local root,hum=currentRoot(),currentHum()
@@ -7286,6 +7291,20 @@ nextAction=0
 end
 return 0.1
 end
+if pendingChestPoint then
+if not pendingChestPoint.Parent then
+pendingChestPoint,pendingChestAt=nil,0
+elseif now-pendingChestAt>18 then
+say("CHEST CLEANUP STUCK - REJOIN");return 1
+else
+say("CHEST FINISHING");return 0.1
+end
+end
+if completedMap then
+if mapKey(state)==completedMap and now<completedUntil then return 0.1 end
+completedMap=nil
+end
+if returning and(hasMap or maps>0 or digging)then returning=false end
 if returning then
 if not acquire(world)then return 0.3 end
 if eggMode=="Egg"then
@@ -7302,25 +7321,11 @@ reset()
 say("CHEST COLLECTED")
 return 0.5
 end
-if pendingChestPoint then
-if not pendingChestPoint.Parent then
-pendingChestPoint,pendingChestAt=nil,0
-elseif now-pendingChestAt>18 then
-release(false);say("CHEST CLEANUP STUCK - REJOIN");return 1
-else
-release(false);say("CHEST FINISHING");return 0.2
-end
-end
-if completedMap then
-if mapKey(state)==completedMap and now<completedUntil then return 0.1 end
-completedMap=nil
-end
 if not hasMap then
 if digging then say("FINISHING DIG");return 0.25 end
 if mapPendingUntil>now then say("READING MAP");return 0.3 end
-local maps=tonumber(data.Items and data.Items.Owned and data.Items.Owned[cfg.MapItem])or 0
 if maps<1 then
-if originWorld then returning=true;return 0.2 end
+if originWorld then returning=true;say("NO MAPS LEFT");return 0 end
 release(false);say("WAITING FOR MAP");return 1
 end
 if now>=nextMap then
@@ -7328,7 +7333,7 @@ if not acquire(world)then say("WAITING FOR MOVEMENT");return 0.3 end
 if not hatchSettled(now)then say("FINISHING HATCH");return 0.3 end
 nextMap=now+3
 mapPendingUntil=now+5
-say("READING MAP")
+say("READING MAP ("..maps.." LEFT)")
 controller:UseMap()
 if enabled and alive then closeMap()end
 end
@@ -7371,7 +7376,7 @@ if spotSince==0 then spotSince=now end
 if now<nextAction then return 0.03 end
 if digging then
 beginFailures=0;syncAttempts=0;syncDeadline=0
-local main=gui:FindFirstChild("Main")
+local main=gui and gui:FindFirstChild("Main")
 local canvas=main and main:FindFirstChild("CanvasGroup")
 local hit=canvas and canvas:FindFirstChild("Hit")
 local cursor=main and main:FindFirstChild("Cursor")
@@ -7379,11 +7384,19 @@ say("DIGGING")
 ownDig=true
 if lastDigAction==0 then lastDigAction=now end
 if hit and cursor and hit:IsA("GuiObject")and cursor:IsA("GuiObject")then
+local function perfectWindow()
+if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent then return false end
 local width=hit.Size.X.Scale
-if width>0 and math.abs(cursor.Position.X.Scale-hit.Position.X.Scale)<=width*0.42 then
-nextAction=now+0.35
-local clicked,err=nativeClick()
-if clicked then lastDigAction=now else
+local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
+return width>0 and math.abs(cursor.Position.X.Scale-hit.Position.X.Scale)<=width*share*0.3
+end
+if perfectWindow()then
+local clicked,err=nativeClick(perfectWindow)
+if clicked then
+lastDigAction=os.clock()
+nextAction=lastDigAction+0.35
+elseif err~="WAIT FOR PERFECT"then
+nextAction=now+0.2
 say("CLICK FAILED: "..tostring(err))
 if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
 end
@@ -7396,7 +7409,7 @@ ownDig=false
 lastDigAction=0
 nextAction=now+0.3
 end
-return 0.025
+return 0
 end
 closeMap()
 if not gui then say("WAITING FOR DIG UI");return 0.25 end
@@ -13132,7 +13145,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.128] Ready"
+"[AGONY HUB DEV V11.9.129] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13154,5 +13167,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.128 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.129 STARTUP ERROR]",err)
 end
