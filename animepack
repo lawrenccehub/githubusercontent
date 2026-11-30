@@ -6,8 +6,8 @@ local IsMain=IsAnimePack and PlaceId==133151378618377
 local IsDungeonCandidate=IsAnimePack and PlaceId==135412798316370
 local IsInfinityCastleCandidate=IsAnimePack and PlaceId==123202665987553
 local PlaceLabel=IsMain and "Main Game" or IsDungeonCandidate and "Double Dungeon (candidate)" or IsInfinityCastleCandidate and "Infinity Castle (candidate)" or IsAnimePack and "Unknown sub-place" or "Unsupported universe"
-print("[AGONY V42] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
-if not IsMain then warn("[AGONY V42] Main-place features disabled; sub-place bindings unverified");return end
+print("[AGONY V43] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
+if not IsMain then warn("[AGONY V43] Main-place features disabled; sub-place bindings unverified");return end
 local CONFIG = {
     Stage = 5,
     PickupAckTimeout = 2.5,
@@ -1729,7 +1729,7 @@ local function toggle(frame, fn)
         busy=false
     end
     on(b.Activated,function() set(not state) end)
-    return set
+    return set,function() return state end
 end
 local function status(page, name)
 local r = card(page, name)
@@ -2064,9 +2064,14 @@ local function pageFor(name)
     assert(alive, "UI destroyed")
     return assert(pages[name], "Unknown tab: " .. tostring(name))
 end
-function Hub:Toggle(tab, name, default, callback)
-    local set = toggle(card(pageFor(tab), name), callback or function() end)
-    if default == true then set(true) end
+Hub.ConfigControls={}
+function Hub:Toggle(tab,name,default,callback)
+    local set,get=toggle(card(pageFor(tab),name),function(value)
+        if callback then callback(value) end
+        if self.ConfigChanged then self.ConfigChanged() end
+    end)
+    if default==true then set(true) end
+    table.insert(self.ConfigControls,{key=tab.."/"..name,kind="toggle",default=default==true,get=get,set=set,valid=function(v) return type(v)=="boolean" end})
     return set
 end
 function Hub:Button(tab, name, text, callback)
@@ -2081,12 +2086,17 @@ function Hub:Dropdown(tab, name, values, default, callback)
     end
     local selected = default or values[1]
     local b = rightButton(card(pageFor(tab), name), tostring(selected or "SELECT"))
-    dropdown(b, entries, function(value, text)
-        selected = value
-        b.Text = text
-        call(callback, value)
-    end)
-    return function() return selected end
+    local function set(value)
+        if not table.find(values,value) then return end
+        selected=value
+        b.Text=tostring(value)
+        call(callback,value)
+        if self.ConfigChanged then self.ConfigChanged() end
+    end
+    dropdown(b,entries,set)
+    local function get() return selected end
+    table.insert(self.ConfigControls,{key=tab.."/"..name,kind="dropdown",default=selected,get=get,set=set,valid=function(v) return table.find(values,v)~=nil end})
+    return get
 end
 function Hub:SearchSelect(tab,name,provider,callback)
     local page=pageFor(tab)
@@ -2166,8 +2176,234 @@ function Hub:Textbox(tab, name, placeholder, default, callback)
         Text = tostring(default or ""), ClearTextOnFocus = false,
         Font = Enum.Font.Gotham, TextSize = 10
     }), 8)
-    on(box.FocusLost, function(enterPressed) call(callback, box.Text, enterPressed) end)
+    local function set(value)
+        box.Text=tostring(value)
+        call(callback,box.Text,false)
+        if self.ConfigChanged then self.ConfigChanged() end
+    end
+    on(box.FocusLost,function(enterPressed)
+        call(callback,box.Text,enterPressed)
+        if self.ConfigChanged then self.ConfigChanged() end
+    end)
+    table.insert(self.ConfigControls,{key=tab.."/"..name,kind="textbox",default=tostring(default or ""),get=function() return box.Text end,set=set,valid=function(v) return type(v)=="string" and #v<=256 end})
     return box
+end
+function Hub:InstallConfig()
+    if self.ConfigInstalled then return end
+    self.ConfigInstalled=true
+    local http=game:GetService("HttpService")
+    local folder="AgonyHub_Configs/AnimePack_"..tostring(player.UserId)
+    local metaPath=folder.."/_autoload.json"
+    local indexPath=folder.."/_profiles.json"
+    local controls=self.ConfigControls
+    local autoLoad,restoring,ready=false,false,false
+    local generation=0
+    local page=pageFor("Settings")
+    local function order(row,n) row.LayoutOrder=n;return row end
+    local function cleanName(name)
+        local n=tostring(name or "Default"):gsub("[^%w_%-]","_"):sub(1,36)
+        if n=="" or n=="_autoload" or n=="_profiles" then return "Default" end
+        return n
+    end
+    local function ensureFolder()
+        if type(makefolder)~="function" or type(writefile)~="function" or type(readfile)~="function" or type(isfile)~="function" then return false end
+        for _,path in ipairs({"AgonyHub_Configs",folder}) do
+            if type(isfolder)~="function" or not isfolder(path) then pcall(makefolder,path) end
+        end
+        return true
+    end
+    local function readJson(path)
+        if type(readfile)~="function" or type(isfile)~="function" then return nil end
+        local ok,data=pcall(function() if isfile(path) then return http:JSONDecode(readfile(path)) end end)
+        return ok and type(data)=="table" and data or nil
+    end
+    local function writeJson(path,data)
+        local ok,result=pcall(function()
+            if not ensureFolder() then return false end
+            local body=http:JSONEncode(data)
+            if writefile(path,body)==false then return false end
+            return isfile(path) and readfile(path)==body
+        end)
+        return ok and result==true
+    end
+    local reset=rightButton(order(card(page,"Reset Config"),-110),"RESET")
+    reset.BackgroundColor3=C.red
+    local autoRow=order(card(page,"Auto Load"),-109)
+    local nameBox=rounded(ui("TextBox",order(card(page,"Config Name"),-108),{Size=UDim2.fromOffset(150,30),Position=UDim2.new(1,-161,0.5,-15),BackgroundColor3=C.side,BorderSizePixel=0,TextColor3=C.white,Text="Default",PlaceholderText="Config name",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=12}),8)
+    local filesButton=rightButton(order(card(page,"Add Config File"),-107),"VIEW FILES")
+    local filesList=rounded(ui("ScrollingFrame",page,{Size=UDim2.new(1,-2,0,108),BackgroundColor3=C.side,BorderSizePixel=0,Visible=false,ScrollBarThickness=3,CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Active=true}),8)
+    filesList.LayoutOrder=-106
+    ui("UIListLayout",filesList,{Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder})
+    local save=rightButton(order(card(page,"Save Config"),-105),"SAVE")
+    save.BackgroundColor3=C.green
+    local load=rightButton(order(card(page,"Load Config"),-104),"LOAD")
+    load.BackgroundColor3=C.blue
+    local copy=rightButton(order(card(page,"Copy Config"),-103),"COPY")
+    copy.BackgroundColor3=C.blue
+    local pasteRow=order(card(page,"Paste Config"),-102)
+    pasteRow.Size=UDim2.new(1,-2,0,94)
+    for _,child in ipairs(pasteRow:GetChildren()) do if child:IsA("TextLabel") then child.Size=UDim2.new(1,-20,0,30) end end
+    local paste=rounded(ui("TextBox",pasteRow,{Size=UDim2.new(1,-20,0,49),Position=UDim2.fromOffset(10,36),BackgroundColor3=C.side,BorderSizePixel=0,TextColor3=C.white,Text="",PlaceholderText="Paste Config Code Here...",ClearTextOnFocus=false,MultiLine=true,TextWrapped=false,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.Code,TextSize=11}),8)
+    local apply=rightButton(order(card(page,"Apply Pasted Code"),-101),"APPLY")
+    apply.BackgroundColor3=C.green
+    local function feedback(b,message)
+        local original=b:GetAttribute("ConfigButtonText") or b.Text
+        b:SetAttribute("ConfigButtonText",original)
+        b.Text=message
+        task.delay(1.4,function() if alive and b.Parent and b.Text==message then b.Text=original end end)
+    end
+    local function snapshot()
+        local values={}
+        for _,entry in ipairs(controls) do values[entry.key]=entry.get() end
+        return {Game="Steal an Anime Pack",Version=1,ConfigName=cleanName(nameBox.Text),AutoLoad=autoLoad,Values=values}
+    end
+    local function saveMeta()
+        return writeJson(metaPath,{AutoLoad=autoLoad,ConfigName=cleanName(nameBox.Text)})
+    end
+    local function names()
+        local set={}
+        local indexed=readJson(indexPath) or {}
+        for _,n in ipairs(indexed) do if type(n)=="string" then set[cleanName(n)]=true end end
+        if type(listfiles)=="function" then
+            local ok,paths=pcall(listfiles,folder)
+            if ok and type(paths)=="table" then
+                for _,path in ipairs(paths) do
+                    local n=tostring(path):gsub("\\","/"):match("([^/]+)%.json$")
+                    if n and n~="_autoload" and n~="_profiles" then set[cleanName(n)]=true end
+                end
+            end
+        end
+        local list={}
+        for n in pairs(set) do
+            if type(isfile)=="function" then
+                local ok,exists=pcall(isfile,folder.."/"..n..".json")
+                if ok and exists then list[#list+1]=n end
+            end
+        end
+        table.sort(list)
+        return list
+    end
+    local function saveCurrent()
+        local data=snapshot()
+        nameBox.Text=data.ConfigName
+        if not writeJson(folder.."/"..data.ConfigName..".json",data) then return false end
+        local list=names()
+        if not table.find(list,data.ConfigName) then list[#list+1]=data.ConfigName end
+        writeJson(indexPath,list)
+        saveMeta()
+        return true
+    end
+    local setAuto
+    local function scheduleSave()
+        if not ready or not autoLoad or restoring then return end
+        generation+=1
+        local ticket=generation
+        task.delay(0.65,function()
+            if alive and ready and autoLoad and not restoring and ticket==generation then
+                if not saveCurrent() then warn("[AGONY CONFIG] Auto save failed") end
+            end
+        end)
+    end
+    self.ConfigChanged=scheduleSave
+    local function restore(data,useDefaults,keepAuto)
+        if type(data)~="table" or data.Game~="Steal an Anime Pack" or type(data.Values)~="table" then return false,"INVALID CONFIG" end
+        local desired={}
+        for _,entry in ipairs(controls) do
+            local value=data.Values[entry.key]
+            if value==nil and useDefaults then value=entry.default end
+            if value~=nil then
+                if not entry.valid(value) then return false,"INVALID VALUE" end
+                desired[entry.key]=value
+            end
+        end
+        if desired["Farm/Auto Treadmill"]==true and (desired["Farm/Auto Steal"]==true or desired["Main/Auto Place"]==true) then return false,"MODE CONFLICT" end
+        restoring=true
+        generation+=1
+        local ok,err=pcall(function()
+            for _,entry in ipairs(controls) do if entry.kind=="toggle" and desired[entry.key]==false then entry.set(false) end end
+            for _,entry in ipairs(controls) do if entry.kind~="toggle" and desired[entry.key]~=nil then entry.set(desired[entry.key]) end end
+            for _,entry in ipairs(controls) do if entry.kind=="toggle" and desired[entry.key]==true then entry.set(true) end end
+            if not keepAuto and type(data.AutoLoad)=="boolean" then setAuto(data.AutoLoad) end
+            if type(data.ConfigName)=="string" then nameBox.Text=cleanName(data.ConfigName) end
+        end)
+        restoring=false
+        if not ok then warn("[AGONY CONFIG]",err);return false,"APPLY FAILED" end
+        for _,entry in ipairs(controls) do
+            if desired[entry.key]~=nil and entry.get()~=desired[entry.key] then return false,"CHECK SETTINGS" end
+        end
+        return true,"APPLIED"
+    end
+    setAuto=toggle(autoRow,function(value)
+        autoLoad=value
+        generation+=1
+        if restoring or not ready then return end
+        if value then
+            local ok=saveCurrent()
+            if not ok then warn("[AGONY CONFIG] Auto Load requires working file APIs") end
+        else saveMeta() end
+    end)
+    on(nameBox.FocusLost,function() nameBox.Text=cleanName(nameBox.Text) end)
+    on(save.Activated,function() feedback(save,saveCurrent() and "SAVED" or "SAVE FAILED") end)
+    on(load.Activated,function()
+        local data=readJson(folder.."/"..cleanName(nameBox.Text)..".json")
+        if not data then feedback(load,"NOT FOUND");return end
+        local ok,msg=restore(data,false,false)
+        if ok then saveMeta() end
+        feedback(load,ok and "LOADED" or msg)
+    end)
+    on(copy.Activated,function()
+        local ok,body=pcall(http.JSONEncode,http,snapshot())
+        if not ok then feedback(copy,"ENCODE FAILED");return end
+        local code="AGONYAP1|"..body
+        paste.Text=code
+        local fn=type(setclipboard)=="function" and setclipboard or type(toclipboard)=="function" and toclipboard
+        local good,result=false,nil
+        if fn then good,result=pcall(fn,code) end
+        feedback(copy,good and result~=false and "COPIED" or "IN PASTE BOX")
+    end)
+    on(apply.Activated,function()
+        local code=paste.Text:match("^%s*(.-)%s*$") or ""
+        if #code>65536 or code:sub(1,9)~="AGONYAP1|" then feedback(apply,"INVALID CODE");return end
+        local ok,data=pcall(http.JSONDecode,http,code:sub(10))
+        if not ok then feedback(apply,"INVALID CODE");return end
+        local good,msg=restore(data,false,false)
+        if good then saveMeta();scheduleSave() end
+        feedback(apply,msg)
+    end)
+    on(reset.Activated,function()
+        local good,msg=restore({Game="Steal an Anime Pack",Values={},AutoLoad=false,ConfigName=nameBox.Text},true,false)
+        if good then saveMeta();paste.Text="" end
+        feedback(reset,good and "RESET DONE" or msg)
+    end)
+    on(filesButton.Activated,function()
+        filesList.Visible=not filesList.Visible
+        if not filesList.Visible then filesButton.Text="VIEW FILES";return end
+        filesButton.Text="HIDE FILES"
+        for _,child in ipairs(filesList:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+        local list=names()
+        if #list==0 then label(filesList,"NO SAVED CONFIGS",UDim2.new(1,-8,0,28),nil,10) end
+        for i,n in ipairs(list) do
+            local b=button(filesList,n,UDim2.new(1,-10,0,26))
+            b.LayoutOrder=i
+            b.TextXAlignment=Enum.TextXAlignment.Left
+            b.Activated:Connect(function()
+                if not alive then return end
+                nameBox.Text=n
+                filesList.Visible=false
+                filesButton.Text="VIEW FILES"
+            end)
+        end
+        filesList.CanvasPosition=Vector2.zero
+    end)
+    local meta=readJson(metaPath)
+    if meta and type(meta.ConfigName)=="string" then nameBox.Text=cleanName(meta.ConfigName) end
+    if meta and meta.AutoLoad==true then
+        local data=readJson(folder.."/"..cleanName(nameBox.Text)..".json")
+        local ok=false
+        if data then ok=restore(data,false,true) end
+        if ok then setAuto(true) else warn("[AGONY CONFIG] Auto Load skipped: missing or invalid profile") end
+    end
+    ready=true
 end
 function Hub:Label(tab, name, value)
     local t = status(pageFor(tab), name)
@@ -2791,6 +3027,7 @@ Hub:Button("Settings", "Unload UI", "UNLOAD", function()
 end)
 local gui = pg:FindFirstChild("AgonyHubUI")
 if gui then gui.Destroying:Connect(controller.Stop) end
+Hub:InstallConfig()
 Hub:ShowTab("Home")
 task.spawn(function()
     while not disposed do
@@ -2881,4 +3118,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V42 ready. Anti AFK ON; other automation OFF by default.")
+print("[AGONY HUB] V43 ready. Config available; Anti AFK defaults to ON.")
