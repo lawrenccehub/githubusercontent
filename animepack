@@ -88,13 +88,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V38] " .. tostring(message))
+    print("[AGONY Farm V39] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V38] " .. tostring(message))
+        warn("[AGONY Farm V39] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -2459,12 +2459,6 @@ local function addRecoveredFeatures(Hub)
         local inventory=data("Inventory")
         local cfg=config("PacksConfig")
         if type(inventory)~="table" or type(inventory.Packs)~="table" or not cfg or type(cfg.IsCharacter)~="function" then status("open","Inventory not ready");return end
-        local plot=ownedPlot()
-        local area=plot and (plot:FindFirstChild("AnimeArea") or plot:FindFirstChild("Ground1"))
-        local hrp=root()
-        if not area or not area:IsA("BasePart") or not hrp then status("open","Own plot not ready");return end
-        local point=area.CFrame:PointToObjectSpace(hrp.Position)
-        if math.abs(point.X)>area.Size.X/2+2 or math.abs(point.Z)>area.Size.Z/2+2 then status("open","Return to own plot");return end
         local now=workspace:GetServerTimeNow()
         for _,record in pairs(inventory.Packs) do
             if type(record)=="table" and type(record.Id)=="string" and tonumber(record.RelativeX) and tonumber(record.RelativeZ) and (tonumber(record.GrowthEndsAt) or math.huge)<=now-.3 then
