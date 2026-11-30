@@ -6,8 +6,8 @@ local IsMain=IsAnimePack and PlaceId==133151378618377
 local IsDungeonCandidate=IsAnimePack and PlaceId==135412798316370
 local IsInfinityCastleCandidate=IsAnimePack and PlaceId==123202665987553
 local PlaceLabel=IsMain and "Main Game" or IsDungeonCandidate and "Double Dungeon (candidate)" or IsInfinityCastleCandidate and "Infinity Castle (candidate)" or IsAnimePack and "Unknown sub-place" or "Unsupported universe"
-print("[AGONY V37] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
-if not IsMain then warn("[AGONY V37] Main-place features disabled; sub-place bindings unverified");return end
+print("[AGONY V40] GameId="..tostring(GameId).." | PlaceId="..tostring(PlaceId).." | "..PlaceLabel)
+if not IsMain then warn("[AGONY V40] Main-place features disabled; sub-place bindings unverified");return end
 local CONFIG = {
     Stage = 5,
     PickupAckTimeout = 2.5,
@@ -88,13 +88,13 @@ local disconnectPackWatch = function() end
 env.AgonyAutoSteal = controller
 local lastLog = {}
 local function log(message)
-    print("[AGONY Farm V39] " .. tostring(message))
+    print("[AGONY Farm V40] " .. tostring(message))
 end
 local function report(key, message)
     local now = os.clock()
     if not lastLog[key] or now - lastLog[key] >= 8 then
         lastLog[key] = now
-        warn("[AGONY Farm V39] " .. tostring(message))
+        warn("[AGONY Farm V40] " .. tostring(message))
     end
 end
 local function releasePrompt()
@@ -2401,6 +2401,7 @@ Hub:Toggle("Farm", "Auto Boost", false, function(enabled)
     boostEnabled = enabled
     resetBoost()
 end)
+local openCycle
 local function addRecoveredFeatures(Hub)
     local enabled,cache={},{}
     local effects=setmetatable({},{__mode="k"})
@@ -2451,22 +2452,99 @@ local function addRecoveredFeatures(Hub)
         local ok,value=pcall(cfg.GetActive)
         if ok and type(value)=="string" and value~="" then return value end
     end
-    local function autoOpen()
+    local nextOpen=0
+    local function openAllowed()
+        if not enabled.open or disposed then return false end
         if weatherOnly then
             local weather=activeWeather()
-            if not weather or (weatherChoice~="Any active weather" and weatherChoice~=weather) then status("open","Waiting for selected weather");return end
-        end
-        local inventory=data("Inventory")
-        local cfg=config("PacksConfig")
-        if type(inventory)~="table" or type(inventory.Packs)~="table" or not cfg or type(cfg.IsCharacter)~="function" then status("open","Inventory not ready");return end
-        local now=workspace:GetServerTimeNow()
-        for _,record in pairs(inventory.Packs) do
-            if type(record)=="table" and type(record.Id)=="string" and tonumber(record.RelativeX) and tonumber(record.RelativeZ) and (tonumber(record.GrowthEndsAt) or math.huge)<=now-.3 then
-                local ok,isCharacter=pcall(cfg.IsCharacter,record)
-                if ok and isCharacter==false then request("open","Packs","OpenOwned",record.Id);return end
+            if not weather or (weatherChoice~="Any active weather" and weatherChoice~=weather) then
+                status("open","Waiting for selected weather")
+                return false
             end
         end
-        status("open","No mature placed packs")
+        return true
+    end
+    local function readyPack()
+        local inventory=data("Inventory")
+        local cfg=config("PacksConfig")
+        if type(inventory)~="table" or type(inventory.Packs)~="table" or not cfg or type(cfg.IsCharacter)~="function" then
+            status("open","Inventory or PacksConfig not ready")
+            return nil
+        end
+        local now=workspace:GetServerTimeNow()
+        local count,placed,grown=0,0,0
+        local candidate
+        for _,record in pairs(inventory.Packs) do
+            if type(record)=="table" then
+                count=count+1
+                if type(record.Id)=="string" and tonumber(record.RelativeX) and tonumber(record.RelativeZ) then
+                    local ok,isCharacter=pcall(cfg.IsCharacter,record)
+                    if ok and isCharacter==false then
+                        placed=placed+1
+                        if (tonumber(record.GrowthEndsAt) or math.huge)<=now-.3 then
+                            grown=grown+1
+                            if not candidate or tonumber(record.GrowthEndsAt)<tonumber(candidate.GrowthEndsAt) then candidate=record end
+                        end
+                    end
+                end
+            end
+        end
+        if not candidate then status("open",string.format("No mature placed packs (records=%d, placed=%d, ready=%d)",count,placed,grown)) end
+        return candidate
+    end
+    local function insidePlot(area,hrp)
+        if not area or not area.Parent or not hrp then return false end
+        local pos=area.CFrame:PointToObjectSpace(hrp.Position)
+        local half=area.Size/2
+        return math.abs(pos.X)<=math.max(0,half.X-.5) and math.abs(pos.Z)<=math.max(0,half.Z-.5) and math.abs(pos.Y)<=half.Y+8
+    end
+    openCycle=function()
+        if not enabled.open or disposed or os.clock()<nextOpen then return false end
+        nextOpen=os.clock()+3
+        if not openAllowed() or not readyPack() then return false end
+        if carrying()~=false then status("open","Waiting for delivery");return false end
+        local plot=ownedPlot()
+        local area=plot and (plot:FindFirstChild("AnimeArea") or plot:FindFirstChild("Ground1"))
+        if not area or not area:IsA("BasePart") then status("open","Own plot not loaded");return false end
+        local hrp=root()
+        if not hrp then status("open","Waiting for character");return false end
+        if not leaveTraining() then status("open","Leaving treadmill for own plot");return true end
+        local function valid()
+            return enabled.open and not disposed and root()==hrp and plot.Parent~=nil and tonumber(plot:GetAttribute("PlotOwnerUserId"))==player.UserId and area.Parent~=nil and carrying()==false
+        end
+        if not insidePlot(area,hrp) then
+            status("open","Running to own plot")
+            local ground=plot:FindFirstChild("Ground1")
+            local target=area.Position+Vector3.new(0,area.Size.Y/2+3,0)
+            if ground and ground:IsA("BasePart") then
+                target=Vector3.new(area.Position.X,ground.Position.Y+ground.Size.Y/2+3,area.Position.Z)
+            end
+            local reached,reason=runTo(CFrame.new(target),function()
+                if not valid() then return false,"interrupted" end
+                if insidePlot(area,hrp) then return false,"in_range" end
+                return true
+            end,1.5)
+            if not reached or not insidePlot(area,hrp) then
+                status("open","Could not reach own plot: "..tostring(reason or "outside area"))
+                nextOpen=os.clock()+5
+                return true
+            end
+        end
+        if not valid() or not openAllowed() then return true end
+        local record=readyPack()
+        if not record then return true end
+        status("open","At own plot; opening ready pack")
+        local ok,result=invoke("Packs","OpenOwned",record.Id)
+        local accepted=ok and (result==true or (type(result)=="table" and result.Success==true))
+        if accepted then
+            status("open","Success")
+            nextOpen=os.clock()+2
+        else
+            local reason=type(result)=="table" and (result.Reason or result.Message or tostring(result.Success)) or tostring(result)
+            status("open","Opening not confirmed: "..tostring(reason))
+            nextOpen=os.clock()+5
+        end
+        return true
     end
     local function paidUpgrade(key,moduleName,method,levelKey,group,name,arg)
         local cfg=config(moduleName)
@@ -2604,7 +2682,6 @@ local function addRecoveredFeatures(Hub)
         if not ok or result~=(not value) then warn("[AGONY] Camera shake setting not confirmed") end
     end)
     local jobs={
-        {"open",3,autoOpen},
         {"gear",10,function() if config("ItemConfig") then request("gear","Items","EquipBest") else status("gear","Config unavailable") end end},
         {"base",5,function() paidUpgrade("base","BaseUpgradeConfig","GetPriceForNextLevel","BaseUpgradeLevel","BaseUpgrade","Purchase",{}) end},
         {"luck",5,function() paidUpgrade("luck","LuckMachineConfig","GetPrice","HatchLuckLevel","LuckMachine","Upgrade","One") end},
@@ -2656,7 +2733,19 @@ if gui then gui.Destroying:Connect(controller.Stop) end
 Hub:ShowTab("Home")
 task.spawn(function()
     while not disposed do
-        if requested or placeRequested then
+        local openHandled=false
+        if openCycle then
+            running=true
+            local ok,result=pcall(openCycle)
+            running=false
+            if not ok then
+                stopRun()
+                report("open_cycle",result)
+            else openHandled=result==true end
+        end
+        if openHandled then
+            task.wait(.1)
+        elseif requested or placeRequested then
             running = true
             local revisionBeforeCycle = spawnRevision
             local ok, nextImmediately = pcall(function()
@@ -2735,4 +2824,4 @@ task.spawn(function()
         else auraRequested=false;task.wait(.2) end
     end
 end)
-print("[AGONY HUB] V37 ready. All automation OFF by default.")
+print("[AGONY HUB] V40 ready. All automation OFF by default.")
