@@ -13541,23 +13541,11 @@ end
 -- Includes: 20-minute owner agent and owner-only statistics GUI.
 -- WARNING: Do not publish this file while it contains live API secrets.
 -- =============================================================
-local ownerPlayer=game:GetService("Players").LocalPlayer
-local ownerEnv=_G
-if type(getgenv)=="function" then
-local success,value=pcall(getgenv)
-if success and type(value)=="table" then ownerEnv=value end
-end
-if not ownerPlayer or ownerPlayer.Name:lower()~="mrpopsicle12" then
-for _,key in ipairs({"AGONY_OWNER_AGENT_STOP","AGONY_OWNER_VIEWER_STOP"})do
-local stop=ownerEnv[key]or _G[key]
-if type(stop)=="function"then pcall(stop)end
-end
-end
-if ok and ownerPlayer and ownerPlayer.Name:lower()=="mrpopsicle12" then
+if ok then
 -- AGONY HUB OWNER MONITOR V1.10 - COMBINED AGENT + OWNER GUI
 -- Developer: mrpopsicle12
 -- Execute once per account AFTER main AGONY HUB is initialized.
--- Only the owner account sends registration and a 20-minute heartbeat.
+-- Every account sends first registration and a 20-minute heartbeat.
 -- ONLY the username mrpopsicle12 sees the private in-game Owner GUI.
 -- WARNING: PUBLIC GitHub raw files reveal embedded API keys.
 -- If publishing this file, rotate credentials and move to authenticated delivery.
@@ -13566,7 +13554,7 @@ if ok and ownerPlayer and ownerPlayer.Name:lower()=="mrpopsicle12" then
 -- ACCOUNT TRACKING
 do
 -- AGONY HUB OWNER AGENT V1.10 - SECRET-ONLY FORCE REFRESH -- PRIVATE OWNER ACCOUNTS ONLY
--- Run only on the owner account AFTER the full AGONY HUB DEV has executed.
+-- Run on each account AFTER the full AGONY HUB DEV has executed.
 -- Register immediately, then send inventory + status only every 20 minutes.
 -- The server marks the account offline after 25 minutes without a heartbeat.
 -- Developer credit: mrpopsicle12. Does not modify main AGONY HUB source.
