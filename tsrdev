@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.158",
+"11.9.159",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7115,6 +7115,7 @@ end
 for obj,raw in pairs(visibleWarnings)do seenWalkWarnings[obj]=raw end
 end
 local pcFocused=true
+local backgroundDisabled,backgroundPendingAt,backgroundAcceptedBefore,backgroundMisses=false,0,0,0
 local mouseInputSerial,mouseAcceptedSerial,beginInputFailures=0,0,0
 local returnStarted=0
 local lastClickError=nil
@@ -7190,10 +7191,14 @@ end
 end)
 on(UIS.WindowFocusReleased,function()
 pcFocused=false
+backgroundDisabled,backgroundPendingAt,backgroundMisses=false,0,0
 table.clear(mobileTouches)
 lastManualTouch=os.clock()
 end)
-on(UIS.WindowFocused,function()pcFocused=true end)
+on(UIS.WindowFocused,function()
+pcFocused=true
+backgroundDisabled,backgroundPendingAt,backgroundMisses=false,0,0
+end)
 on(UIS.InputBegan,function(input,processed)
 if input.UserInputType==Enum.UserInputType.MouseButton1 then
 mouseInputSerial=mouseInputSerial+1
@@ -7275,9 +7280,28 @@ return false,"TOUCH INPUT ERROR: "..tostring(endErr)
 end
 return true
 end
+local function backgroundReady()
+if pcFocused or treasureIsMobile()then return true end
+if backgroundDisabled then return false,"BACKGROUND INPUT UNAVAILABLE - FOCUS ROBLOX"end
+if lastFrameAt==0 or os.clock()-lastFrameAt>math.max(0.2,math.min(frameTime*2,2))then return false,"BACKGROUND RENDER PAUSED"end
+if backgroundPendingAt>0 then
+if mouseAcceptedSerial>backgroundAcceptedBefore then
+backgroundPendingAt,backgroundMisses=0,0
+elseif os.clock()-backgroundPendingAt>=math.max(0.8,math.min(frameTime*3,3))then
+backgroundPendingAt=0
+backgroundMisses=backgroundMisses+1
+if backgroundMisses>=2 then
+backgroundDisabled=true
+return false,"BACKGROUND INPUT UNAVAILABLE - FOCUS ROBLOX"
+end
+end
+end
+return true
+end
 local function nativeClick(check,preferPress)
 if treasureIsMobile() then return mobileTap(check)end
-if not pcFocused then return false,"ROBLOX WINDOW NOT FOCUSED"end
+local ready,reason=backgroundReady()
+if not ready then return false,reason end
 if UIS:GetFocusedTextBox()then return false,"TEXT INPUT ACTIVE"end
 local camera=workspace.CurrentCamera
 if not camera then return false,"CAMERA NOT READY"end
@@ -7294,6 +7318,32 @@ local ok,objects=pcall(pg.GetGuiObjectsAtPosition,pg,math.floor(q.X),math.floor(
 if not ok then return false end
 for _,obj in ipairs(objects)do
 if obj:IsA("GuiButton")or obj:IsA("TextBox")or(obj:IsA("GuiObject")and obj.Active)then return false end
+end
+return true
+end
+if not pcFocused then
+if backgroundPendingAt>0 then return false,"BACKGROUND INPUT PENDING"end
+local point
+for _,xy in ipairs({{0.68,0.38},{0.76,0.48},{0.62,0.25},{0.4,0.3},{0.25,0.62},{0.82,0.7},{0.5,0.68}})do
+local candidate=Vector2.new(math.floor(size.X*xy[1]),math.floor(size.Y*xy[2]))
+if free(candidate)then point=candidate;break end
+end
+if not point then return false,"NO FREE CLICK AREA"end
+local ok,vim=pcall(game.GetService,game,"VirtualInputManager")
+if not ok or not vim then backgroundDisabled=true;return false,"BACKGROUND INPUT UNAVAILABLE - FOCUS ROBLOX"end
+if not enabled or not alive or UIS:GetFocusedTextBox()or(check and not check())then return false,"WAIT FOR PERFECT"end
+local acceptedBefore=mouseAcceptedSerial
+local down,err=pcall(function()vim:SendMouseButtonEvent(point.X,point.Y,0,true,game,0)end)
+if not down then backgroundDisabled=true;return false,tostring(err)end
+local up,upErr=pcall(function()vim:SendMouseButtonEvent(point.X,point.Y,0,false,game,0)end)
+if not up then
+pcall(function()vim:SendMouseButtonEvent(point.X,point.Y,0,false,game,0)end)
+backgroundDisabled=true
+return false,tostring(upErr)
+end
+if not pcFocused then
+backgroundAcceptedBefore=acceptedBefore
+backgroundPendingAt=os.clock()
 end
 return true
 end
@@ -7450,7 +7500,7 @@ return tostring(state.Island)..":"..tostring(state.Variant)..":"..tostring(state
 end
 local function walkRecovery(root,hum,spot,key)
 local function active()
-if blocked()or not ownedMovement or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 or mobilePause()or(not treasureIsMobile()and not pcFocused)then return false end
+if blocked()or not ownedMovement or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 or mobilePause()or not backgroundReady()then return false end
 local gui=pg:FindFirstChild("TreasureDig")
 if(gui and gui.Enabled)or player:GetAttribute("DiggingActive")==true then return false end
 local ok,replica=pcall(dc.GetReplica,dc)
@@ -7558,6 +7608,13 @@ say("CHECKING MAPS")
 end
 local function tick()
 if blocked()then release(true);say(enabled and"PAUSED"or"OFF");return 0.4 end
+local ready,reason=backgroundReady()
+if not ready then
+lastDigAction=os.clock()
+hitWaitSince=lastDigAction
+if lastClickError~=reason then consoleWarn("[AGONY TREASURE]",reason);lastClickError=reason end
+return 0.4
+end
 if not game:IsLoaded()or workspace:GetAttribute("IsClientLoaded")~=true then release(false);say("WAITING FOR CLIENT");return 0.5 end
 local cfgStatus,controllerStatus,dataStatus,menuStatus
 cfg,cfgStatus=load("TREASURE CONFIG",{"Shared","Minigames","TreasureHuntConfig"})
@@ -7880,8 +7937,9 @@ if blocked()then return 0.3 end
 end
 local paused=mobilePause()
 if paused then say(paused);return 0.2 end
-if not treasureIsMobile()and not pcFocused then
-if lastClickError~="ROBLOX WINDOW NOT FOCUSED"then consoleWarn("[AGONY TREASURE]","ROBLOX WINDOW NOT FOCUSED");lastClickError="ROBLOX WINDOW NOT FOCUSED"end
+local ready,reason=backgroundReady()
+if not ready then
+if lastClickError~=reason then consoleWarn("[AGONY TREASURE]",reason);lastClickError=reason end
 return 0.3
 end
 scanWalkWarning(os.clock())
@@ -7915,7 +7973,7 @@ return gui.Parent~=nil and(gui.Enabled or player:GetAttribute("DiggingActive")==
 end
 local function canStart()
 if blocked()or not ownedMovement or gui.Parent==nil or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 or startedDig()or not cfg.InRange(spot,root.Position)then return false end
-if mobilePause()or(not treasureIsMobile()and not pcFocused)or UIS:GetFocusedTextBox()then return false end
+if mobilePause()or not backgroundReady()or UIS:GetFocusedTextBox()then return false end
 local currentOK,currentReplica=pcall(dc.GetReplica,dc)
 if not currentOK or not currentReplica or not currentReplica.Data or mapKey(currentReplica.Data.TreasureHunt)~=key then return false end
 if inputController and type(inputController.IsWorldInputBlocked)=="function"then
@@ -7926,7 +7984,7 @@ return true
 end
 repeat
 if startedDig()then break end
-if blocked()or not ownedMovement or root~=currentRoot()or gui.Parent==nil then return 0.1 end
+if blocked()or not ownedMovement or root~=currentRoot()or gui.Parent==nil or not backgroundReady()then return 0.1 end
 local clock=os.clock()
 scanWalkWarning(clock)
 if beginTapCount>=1 and clock>=beginTapReadyAt then break end
@@ -7973,6 +8031,7 @@ return 0.1
 end
 settingsUI.setTreasure=toggle(row,function(v)
 enabled=v
+backgroundDisabled,backgroundPendingAt,backgroundMisses=false,0,0
 updateTreasureCursor()
 if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
 end)
@@ -12020,7 +12079,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.158",
+Version="11.9.159",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12559,7 +12618,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.158",
+Version="11.9.159",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13743,7 +13802,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.158] Ready"
+"[AGONY HUB DEV V11.9.159] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13765,5 +13824,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.158 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.159 STARTUP ERROR]",err)
 end
