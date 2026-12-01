@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.130",
+"11.9.151",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -1208,13 +1208,14 @@ local eggSelect=rightButton(
 card(pages.Egg,"Select Egg"),
 "Basic Egg"
 )
-settingsUI.hatchQuantityButton=rightButton(card(pages.Egg,"Hatch Quantity"),"1x Hatch")
+settingsUI.normalHatchEgg="Basic"
+settingsUI.hatchQuantityButton=rightButton(card(pages.Egg,"Hatch Quantity"),"3x Hatch")
 local eggStatus={Text="Ready"}
 local hideEggRow=card(pages.Egg,"Hide Egg Animation")
 local hideEggEnabled=false
 local setHideEgg
 settingsUI.eventEggSelect=rightButton(card(pages.Event,"Select Event Egg"),"Thanksgiving Egg")
-settingsUI.eventQuantityButton=rightButton(card(pages.Event,"Hatch Quantity"),"1x Hatch")
+settingsUI.eventQuantityButton=rightButton(card(pages.Event,"Hatch Quantity"),"3x Hatch")
 settingsUI.eventHatchButton=rightButton(card(pages.Event,"Auto Event Hatch"),"OFF")
 settingsUI.refreshEventHatch=function()
 settingsUI.eventHatchButton.Text=eggMode=="Egg"and eggSelected=="Thanksgiving"and"ON"or"OFF"
@@ -2247,24 +2248,29 @@ local function suspended()
 return bossFighting or(flags.boss and bossPresent)or busyMovement
 or(settingsUI.islandBuyPriority and settingsUI.islandBuyPriority())
 end
-toggle(antiRow,function(v)anti=v end)
-toggle(noclipRow,function(v)
+settingsUI.setAntiKnockback=toggle(antiRow,function(v)anti=v end)
+settingsUI.setNoclip=toggle(noclipRow,function(v)
 noclip=v
 if not v then restoreCollision()end
 end)
-toggle(speedRow,function(v)
+settingsUI.setWalkSpeed=toggle(speedRow,function(v)
 speedOn=v
 if not v then restoreSpeed()
 elseif not suspended()then updateSpeed(currentHum())end
 end)
-on(speedBox.FocusLost,function()
-local v=tonumber(speedBox.Text)
+settingsUI.setWalkSpeedValue=function(value)
+local v=tonumber(value)
 if v and v==v and v>-math.huge and v<math.huge then
 speed=math.clamp(math.floor(v+0.5),1,100)
 end
 speedBox.Text=tostring(speed)
 if speedOn and not suspended()then updateSpeed(currentHum())end
+end
+on(speedBox.FocusLost,function()
+settingsUI.setWalkSpeedValue(speedBox.Text)
+if configStateChanged then configStateChanged()end
 end)
+settingsUI.getMovementConfig=function()return{AntiKnockback=anti,Noclip=noclip,WalkSpeedEnabled=speedOn,WalkSpeedValue=speed}end
 settingsUI.pauseMovementControls=release
 settingsUI.movementShutdown=function()
 anti,noclip,speedOn=false,false,false
@@ -7069,8 +7075,6 @@ do
 (function()
 local row=card(pages.Farm,"Auto Treasure")
 row.LayoutOrder=8
-local info=status(pages.Farm,"Treasure Status")
-info.Parent.LayoutOrder=9
 local enabled,ownedMovement,ownDig=false,false,false
 local cfg,controller,dc,menu,inputController
 local nextMap,nextAction,nextTravel=0,0,0
@@ -7079,8 +7083,159 @@ local chestAt,returning,mapPendingUntil=nil,false,0
 local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
+local returnStarted=0
 local lastClickError=nil
+local modules={}
+local frameTime=1/60
+local hitWaitSince,frameSerial,lastHitFrame=0,0,-1
+local lastFrameAt=0
+local targetChangedAt,observedCenter,observedWidth=0,nil,nil
+local sentCursor,sentCenter,sentWidth
+local motion={}
+local function resetMotion()
+local sentAt,roundChanged=motion.sentAt,motion.roundChanged
+table.clear(motion)
+motion.sentAt,motion.roundChanged=sentAt,roundChanged
+end
+local function resetHitGuard()
+targetChangedAt,observedCenter,observedWidth=0,nil,nil
+sentCursor,sentCenter,sentWidth=nil,nil,nil
+resetMotion()
+motion.sentAt,motion.roundChanged=nil,false
+end
+local lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
+on(Run.RenderStepped,function(dt)
+if enabled then
+local sample=math.clamp(dt,1/240,2)
+frameTime=math.max(sample,frameTime*0.8+sample*0.2)
+frameSerial=frameSerial+1
+lastFrameAt=os.clock()
+end
+end)
+local mobileTouches={}
+local lastManualTouch=-math.huge
+local autoTouchPoint,autoTouchUntil=nil,0
+local touchFault=false
+local treasureTouchId=938513
+local mobileCursorHidden=false
+local function treasureIsMobile()
+local okPlatform,platform=pcall(function()return UIS:GetPlatform()end)
+if okPlatform and platform then
+if platform==Enum.Platform.Android or platform==Enum.Platform.IOS then return true end
+local platformName=tostring(platform)
+if platformName:find("Android",1,true)or platformName:find("IOS",1,true)or platformName:find("iOS",1,true)then return true end
+end
+if UIS.TouchEnabled and(not UIS.KeyboardEnabled or not UIS.MouseEnabled)then return true end
+if UIS.TouchEnabled and not UIS.GamepadEnabled then return true end
+return false
+end
+local function updateTreasureCursor()
+local wantHide=enabled and treasureIsMobile()
+if wantHide and not mobileCursorHidden then
+pcall(function()UIS.MouseIconEnabled=false end)
+mobileCursorHidden=true
+elseif(not wantHide)and mobileCursorHidden then
+pcall(function()UIS.MouseIconEnabled=true end)
+mobileCursorHidden=false
+end
+end
+local function ownTouch(input)
+if not autoTouchPoint or os.clock()>autoTouchUntil then return false end
+local pos=input.Position
+return (Vector2.new(pos.X,pos.Y)-autoTouchPoint).Magnitude<=3
+end
+on(UIS.TouchStarted,function(input)
+if ownTouch(input)then return end
+mobileTouches[input]=true
+lastManualTouch=os.clock()
+end)
+on(UIS.TouchEnded,function(input)
+if mobileTouches[input]then
+mobileTouches[input]=nil
+lastManualTouch=os.clock()
+end
+end)
+on(UIS.WindowFocusReleased,function()
+table.clear(mobileTouches)
+lastManualTouch=os.clock()
+end)
+local function mobilePause()
+if not treasureIsMobile() then return nil end
+if touchFault then return "TOUCH INPUT ERROR - REJOIN"end
+if UIS:GetFocusedTextBox()then return "WAITING FOR TEXT INPUT"end
+if screen.Enabled and window.Visible then return "CLOSE HUB TO DIG"end
+for input in pairs(mobileTouches)do
+if input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel then mobileTouches[input]=nil end
+end
+if next(mobileTouches)or os.clock()-lastManualTouch<0.35 then return "WAITING FOR PLAYER INPUT"end
+return nil
+end
+local lastSafeTouchIndex=1
+local function mobileSafePoint()
+local camera=workspace.CurrentCamera
+if not camera then return nil end
+local size=camera.ViewportSize
+local inset=game:GetService("GuiService"):GetGuiInset()
+local function clearAt(point)
+local ok,objects=pcall(pg.GetGuiObjectsAtPosition,pg,math.floor(point.X),math.floor(point.Y))
+if not ok then return false end
+for _,obj in ipairs(objects)do
+if obj:IsA("GuiObject")then
+local visible=true
+local parent=obj
+while parent and parent~=pg do
+if(parent:IsA("GuiObject")and not parent.Visible)or(parent:IsA("LayerCollector")and not parent.Enabled)then visible=false;break end
+parent=parent.Parent
+end
+if visible and(obj:IsA("GuiButton")or obj:IsA("TextBox")or obj:IsA("ScrollingFrame")or obj.Active or obj.BackgroundTransparency<0.95 or obj:IsA("TextLabel")or obj:IsA("ImageLabel"))then return false end
+end
+end
+return true
+end
+local candidates={{0.50,0.36},{0.42,0.36},{0.58,0.36},{0.50,0.48},{0.42,0.48},{0.58,0.48},{0.33,0.42},{0.67,0.42},{0.30,0.33},{0.70,0.33}}
+for offsetIndex=0,#candidates-1 do
+local index=(lastSafeTouchIndex-1+offsetIndex)%#candidates+1
+local xy=candidates[index]
+local point=Vector2.new(math.floor(size.X*xy[1]),math.floor(size.Y*xy[2]))
+if point.X>=32 and point.X<=size.X-32 and point.Y>=math.max(85,inset.Y+32)and point.Y<=size.Y-90 then
+local safe=true
+for _,offset in ipairs({Vector2.zero,Vector2.new(12,0),Vector2.new(-12,0),Vector2.new(0,12),Vector2.new(0,-12)})do
+local q=point+offset
+if not clearAt(q)or(inset.Magnitude>0 and not clearAt(q-inset))then safe=false;break end
+end
+if safe then lastSafeTouchIndex=index;return point end
+end
+end
+return nil
+end
+local function mobileTap(check)
+local paused=mobilePause()
+if paused then return false,paused end
+local point=mobileSafePoint()
+if not point then return false,"NO SAFE TOUCH AREA"end
+local ok,vim=pcall(game.GetService,game,"VirtualInputManager")
+if not ok or not vim then return false,"TOUCH INPUT UNAVAILABLE"end
+paused=mobilePause()
+if paused then return false,paused end
+if check and not check()then return false,"WAIT FOR PERFECT"end
+if not alive or not enabled then return false,"OFF"end
+autoTouchPoint,autoTouchUntil=point,os.clock()+math.max(0.3,math.min(frameTime*3,1))
+local began,err=pcall(function()
+vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.Begin.Value,point.X,point.Y)
+end)
+if not began then return false,"TOUCH INPUT UNAVAILABLE: "..tostring(err)end
+local ended,endErr=pcall(function()
+vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)
+end)
+if not ended then
+pcall(function()vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)end)
+touchFault=true
+return false,"TOUCH INPUT ERROR: "..tostring(endErr)
+end
+return true
+end
 local function nativeClick(check)
+if treasureIsMobile() then return mobileTap(check)end
 if UIS:GetFocusedTextBox()then return false,"TEXT INPUT ACTIVE"end
 local camera=workspace.CurrentCamera
 if not camera then return false,"CAMERA NOT READY"end
@@ -7125,14 +7280,38 @@ return pcall(mouse1release)
 end
 return false,"NATIVE CLICK UNAVAILABLE"
 end
+local lastPauseReason,lastPauseLog=nil,-math.huge
 local function say(s)
-if alive then info.Text=s end
+if s=="CLOSE HUB TO DIG"or s=="WAITING FOR PLAYER INPUT"or s=="WAITING FOR GAME INPUT"or s=="WAITING FOR DIG BAR"or s=="NO SAFE TOUCH AREA"or s=="TOUCH INPUT ERROR - REJOIN"or s=="WAITING FOR CLIENT"or s=="WAITING FOR NATIVE TREASURE UI"or s=="WAITING FOR DATA"or s=="UNAVAILABLE"or s=="UNLOCK PIRATE ISLAND"or s=="WAITING FOR TREASURE MODULES"or s=="WORLD NOT SYNCED"then
+local now=os.clock()
+if s~=lastPauseReason and now-lastPauseLog>=3 or now-lastPauseLog>=20 then
+lastPauseReason,lastPauseLog=s,now
+consoleWarn("[AGONY TREASURE]",s)
 end
-local function load(path)
+end
+end
+local function load(name,path)
+local record=modules[name]
+if not record then record={nextTry=0};modules[name]=record end
+if record.value then return record.value end
+if record.pending then return nil,"LOADING "..name end
+if os.clock()<record.nextTry then return nil,record.status end
 local obj=getRemote(path,"ModuleScript")
-if not obj then return nil end
+if not obj then record.status="WAITING FOR "..name;record.nextTry=os.clock()+1;return nil,record.status end
+record.pending=true
+record.status="LOADING "..name
+task.spawn(function()
 local ok,v=pcall(require,obj)
-return ok and type(v)=="table"and v or nil
+record.pending=false
+if ok and type(v)=="table"then record.value=v;record.status=nil;record.lastError=nil
+else
+record.status=name.." LOAD FAILED"
+record.nextTry=os.clock()+3
+local message=ok and "Module did not return a table"or tostring(v)
+if record.lastError~=message then record.lastError=message;consoleWarn("[AGONY TREASURE]",name,message)end
+end
+end)
+return record.value,record.status
 end
 local function release(cancel)
 if cancel and ownDig and controller then
@@ -7143,10 +7322,15 @@ ownDig=false
 if ownedMovement then ownedMovement=false;busyMovement=false end
 end
 local function reset()
+updateTreasureCursor()
 originWorld,originPosition=nil,nil
 pendingChestPoint,pendingChestAt=nil,0
 chestAt,returning,mapPendingUntil=nil,false,0
+returnStarted=0
 chestSeen,lastDigAction=false,0
+hitWaitSince,lastHitFrame=0,-1
+resetHitGuard()
+lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 nextTravel,nextAction=0,0
 digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 end
@@ -7171,6 +7355,7 @@ if menu and type(menu.Close)=="function"then
 local ok,open=pcall(menu.IsOpen,menu,"TreasureMap")
 if (ok and open)or(map and map:IsA("ScreenGui")and map.Enabled)then pcall(menu.Close,menu,"TreasureMap")end
 end
+return not(map and map:IsA("ScreenGui")and map.Enabled)
 end
 local function currentWorld(data)
 local replicaWorld=data.Progression and(data.Progression.World or"Main")
@@ -7213,6 +7398,7 @@ local destination=settingsUI.treasureEggStand(eggSelected)
 if not root or not destination then return false end
 say("BACK TO HATCH")
 if not moveDirect(root,destination)then return false end
+settingsUI.treasureHandoff=true
 release(false)
 reset()
 return true
@@ -7232,16 +7418,23 @@ say("CHECKING MAPS")
 end
 local function tick()
 if blocked()then release(true);say(enabled and"PAUSED"or"OFF");return 0.4 end
-cfg=cfg or load({"Shared","Minigames","TreasureHuntConfig"})
-controller=controller or load({"Controllers","Minigames","TreasureHuntController"})
-dc=dc or load({"Controllers","Core","DataController"})
-menu=menu or load({"Controllers","UI","MenuController"})
-inputController=inputController or load({"Controllers","Core","InputController"})
-if not(cfg and controller and dc and menu)then say("WAITING FOR GAME");return 1 end
-if not cfg.Enabled then release(true);reset();say("UNAVAILABLE");return 2 end
-local replica=dc:GetReplica()
-local data=replica and replica.Data
-if not data then say("WAITING FOR DATA");return 0.8 end
+if not game:IsLoaded()or workspace:GetAttribute("IsClientLoaded")~=true then release(false);say("WAITING FOR CLIENT");return 0.5 end
+local cfgStatus,controllerStatus,dataStatus,menuStatus
+cfg,cfgStatus=load("TREASURE CONFIG",{"Shared","Minigames","TreasureHuntConfig"})
+if not cfg then say("WAITING FOR TREASURE MODULES");return 0.5 end
+if not cfg.Enabled then release(false);reset();say("UNAVAILABLE");return 2 end
+local gui=pg:FindFirstChild("TreasureDig")
+local main=gui and gui:IsA("ScreenGui")and gui:FindFirstChild("Main")
+local canvas=main and main:FindFirstChild("CanvasGroup")
+if not(canvas and canvas:FindFirstChild("Hit")and main:FindFirstChild("Cursor"))then release(false);say("WAITING FOR NATIVE TREASURE UI");return 0.5 end
+controller,controllerStatus=load("TREASURE CONTROLLER",{"Controllers","Minigames","TreasureHuntController"})
+dc,dataStatus=load("PLAYER DATA",{"Controllers","Core","DataController"})
+menu,menuStatus=load("MENU",{"Controllers","UI","MenuController"})
+inputController=load("INPUT",{"Controllers","Core","InputController"})
+if not(controller and dc and menu and inputController)then say("WAITING FOR TREASURE MODULES");return 0.5 end
+local dataOK,replica=pcall(dc.GetReplica,dc)
+local data=dataOK and replica and replica.Data
+if type(data)~="table"or type(data.Progression)~="table"or type(data.Progression.UnlockedIslands)~="table"or type(data.Items)~="table"then release(false);say("WAITING FOR DATA");return 0.8 end
 if not cfg.MapsUnlocked(data)then release(true);reset();say("UNLOCK PIRATE ISLAND");return 2 end
 local state=data.TreasureHunt
 local found=tonumber(state and state.Found)or 0
@@ -7249,7 +7442,6 @@ local now=os.clock()
 local world,replicaWorld=currentWorld(data)
 local hasMap=cfg.HasMap(state)
 local maps=tonumber(data.Items and data.Items.Owned and data.Items.Owned[cfg.MapItem])or 0
-local gui=pg:FindFirstChild("TreasureDig")
 local digging=(gui and gui:IsA("ScreenGui")and gui.Enabled)or player:GetAttribute("DiggingActive")==true
 local root,hum=currentRoot(),currentHum()
 if not root or not hum or hum.Health<=0 then release(true);say("WAITING FOR CHARACTER");return 0.5 end
@@ -7266,7 +7458,10 @@ if digging then say("FINISHING DIG");return 0.05 end
 local prompt,point=chestPrompt(root)
 if prompt then
 chestSeen=true
+local paused=mobilePause()
+if paused then say(paused);return 0.2 end
 say("COLLECTING CHEST")
+if pendingChestPoint==point and now-pendingChestAt<math.max(2.5,frameTime*4)then return 0.2 end
 if now>=nextAction then
 nextAction=now+0.35
 local clicked,err=nativeClick()
@@ -7279,12 +7474,12 @@ end
 end
 return 0.05
 end
-if chestSeen or(not hasMap and now-chestAt>=1.5)then
+if chestSeen or(not hasMap and now-chestAt>=math.max(1.5,frameTime*4))then
 finish(now,state)
 return 0.05
 end
 say("WAITING FOR CHEST")
-if now-chestAt>=4 and hasMap then
+if now-chestAt>=math.max(4,frameTime*6)and hasMap then
 chestAt=nil
 chestSeen=false
 nextAction=0
@@ -7294,8 +7489,10 @@ end
 if pendingChestPoint then
 if not pendingChestPoint.Parent then
 pendingChestPoint,pendingChestAt=nil,0
-elseif now-pendingChestAt>18 then
-say("CHEST CLEANUP STUCK - REJOIN");return 1
+elseif now-pendingChestAt>math.max(18,frameTime*8)and not digging and not hasMap and not chestPrompt(root)then
+pendingChestPoint,pendingChestAt=nil,0
+elseif now-pendingChestAt>math.max(18,frameTime*8)then
+say("CHEST CLEANUP WAITING");return 1
 else
 say("CHEST FINISHING");return 0.1
 end
@@ -7304,11 +7501,18 @@ if completedMap then
 if mapKey(state)==completedMap and now<completedUntil then return 0.1 end
 completedMap=nil
 end
-if returning and(hasMap or maps>0 or digging)then returning=false end
+if returning and(hasMap or maps>0 or digging)then returning=false;returnStarted=0 end
 if returning then
 if not acquire(world)then return 0.3 end
 if eggMode=="Egg"then
 if directReturn()then return 0.05 end
+if returnStarted==0 then returnStarted=now end
+if now-returnStarted>math.max(12,frameTime*8)then
+settingsUI.treasureHandoff=true
+release(false)
+reset()
+return 0.5
+end
 say("WAITING FOR EGG")
 return 0.15
 end
@@ -7350,6 +7554,12 @@ local spot=cfg.SpotOf(state)
 if not spot then say("WAITING FOR SPOT");return 0.5 end
 local key=mapKey(state)
 if digMap~=key then
+if digMap~=nil then
+nextTravel,nextAction=0,0
+lastDigAction,hitWaitSince,lastHitFrame=0,0,-1
+lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
+resetHitGuard()
+end
 digMap,beginFailures,syncDeadline,syncAttempts,spotSince=key,0,0,0,0
 end
 local worldMatches=world==island.World and(replicaWorld==nil or replicaWorld==island.World)
@@ -7373,9 +7583,16 @@ end
 return 0.3
 end
 if spotSince==0 then spotSince=now end
-if now<nextAction then return 0.03 end
+if now<nextAction and not digging then return 0.03 end
 if digging then
 beginFailures=0;syncAttempts=0;syncDeadline=0
+local paused=mobilePause()
+if paused then
+lastDigAction=now
+hitWaitSince=now
+say(paused)
+return 0.15
+end
 local main=gui and gui:FindFirstChild("Main")
 local canvas=main and main:FindFirstChild("CanvasGroup")
 local hit=canvas and canvas:FindFirstChild("Hit")
@@ -7383,35 +7600,114 @@ local cursor=main and main:FindFirstChild("Cursor")
 say("DIGGING")
 ownDig=true
 if lastDigAction==0 then lastDigAction=now end
+if hitWaitSince==0 then hitWaitSince=now end
+local lowFPS=frameTime>1/24
+local veryLowFPS=frameTime>=0.095
+local highFPS=frameTime<=1/39.5 and not treasureIsMobile()
 if hit and cursor and hit:IsA("GuiObject")and cursor:IsA("GuiObject")then
-local function perfectWindow()
-if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent then return false end
-local width=hit.Size.X.Scale
-local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
-return width>0 and math.abs(cursor.Position.X.Scale-hit.Position.X.Scale)<=width*share*0.3
+local cursorX,centerX,widthX=cursor.Position.X.Scale,hit.Position.X.Scale,hit.Size.X.Scale
+if lastBarMotionAt==0 or cursorX~=lastBarCursor or centerX~=lastBarCenter or widthX~=lastBarWidth then
+lastBarMotionAt=now
+lastBarCursor,lastBarCenter,lastBarWidth=cursorX,centerX,widthX
 end
-if perfectWindow()then
-local clicked,err=nativeClick(perfectWindow)
+local sampleAt=os.clock()
+local targetChanged=observedCenter==nil or math.abs(centerX-observedCenter)>0.0001 or math.abs(widthX-observedWidth)>0.0001
+if targetChanged then
+observedCenter,observedWidth=centerX,widthX
+targetChangedAt=sampleAt
+resetMotion()
+end
+if motion.frame~=frameSerial then
+local previous=motion.position
+local dt=sampleAt-(motion.at or sampleAt)
+local delta=previous and cursorX-previous or 0
+local velocity=dt>0 and delta/dt or 0
+local priorVelocity=motion.velocity
+motion.reliable=previous~=nil and dt>=0.002 and dt<=0.18 and math.abs(delta)>0.00001 and math.abs(velocity)<=12 and priorVelocity~=nil and velocity*priorVelocity>0 and math.abs(velocity-priorVelocity)<=math.max(0.15,math.abs(velocity)*0.35)
+motion.uncertainty=priorVelocity and math.abs(velocity-priorVelocity) or math.abs(velocity)
+motion.velocity=velocity
+motion.position,motion.at,motion.frame=cursorX,sampleAt,frameSerial
+end
+local minimum=math.max(0.18,tonumber(cfg.Dig and cfg.Dig.MinHitInterval)or 0.35)
+if sentCursor~=nil and frameSerial~=lastHitFrame then
+local age=sampleAt-(motion.sentAt or lastDigAction)
+if targetChanged and age>=0.12 then
+motion.roundChanged=true
+end
+if (highFPS and age>=minimum and sampleAt-targetChangedAt>=0.13 and (motion.roundChanged or math.abs(cursorX-sentCursor)>0.0001))or motion.roundChanged and sampleAt-targetChangedAt>=0.13 or age>=math.max(0.8,math.min(frameTime*2,3)) and math.abs(cursorX-sentCursor)>0.0001 then
+sentCursor,sentCenter,sentWidth=nil,nil,nil
+motion.roundChanged=false
+end
+end
+local fastHit=treasureIsMobile()or lowFPS
+local allowNormal=fastHit or sampleAt-hitWaitSince>=0.6
+local function smartWindow(position,center,width,age,velocity,uncertainty,reliable,mobile,dt,normal,share)
+if width<=0 or age<0 or age>math.min(0.035,math.max(0.008,dt*0.7))then return false end
+local lead=mobile and 0.025 or 0.012
+local horizon=age+lead
+local radius=width*(normal and 0.38 or share*0.42)
+local projected=position
+local margin
+if reliable then
+projected=position+velocity*horizon
+margin=math.max(width*0.035,uncertainty*horizon+math.abs(velocity)*(mobile and 0.012 or 0.006))
+if projected<0 or projected>1 then return false end
+else
+radius=math.min(radius,width*0.15)
+margin=width*0.045+math.abs(velocity)*horizon
+end
+return math.abs(position-center)<=width*0.36 and math.abs(projected-center)+margin<=radius
+end
+local function hitWindow()
+if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent or sentCursor~=nil or os.clock()<nextAction then return false end
+local currentTime=os.clock()
+if frameSerial==lastHitFrame or currentTime-targetChangedAt<0.13 then return false end
+local position,center,width=cursor.Position.X.Scale,hit.Position.X.Scale,hit.Size.X.Scale
+if highFPS then
+local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
+return hit.Visible and cursor.Visible and width>0 and share>0 and math.abs(center-observedCenter)<=0.0001 and math.abs(width-observedWidth)<=0.0001 and math.abs(position-center)<=width*share*0.3
+end
+if motion.frame~=frameSerial then return false end
+if math.abs(center-observedCenter)>0.0001 or math.abs(width-observedWidth)>0.0001 or math.abs(position-motion.position)>0.0001 then return false end
+local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
+return smartWindow(position,center,width,math.max(currentTime-motion.at,currentTime-lastFrameAt),motion.velocity or 0,motion.uncertainty or 0,motion.reliable,treasureIsMobile(),frameTime,allowNormal,share)
+end
+if lowFPS then say(allowNormal and "DIGGING - LOW FPS"or"DIGGING - PERFECT PRIORITY")end
+if frameSerial~=lastHitFrame and hitWindow()then
+local clicked,err=nativeClick(hitWindow)
 if clicked then
+sentCursor,sentCenter,sentWidth=cursorX,centerX,widthX
 lastDigAction=os.clock()
-nextAction=lastDigAction+0.35
+motion.sentAt,motion.roundChanged=lastDigAction,false
+lastHitFrame=frameSerial
+hitWaitSince=lastDigAction
+nextAction=lastDigAction+((highFPS or fastHit)and minimum or math.max(minimum,0.35,math.min(frameTime*2,0.8)))
 elseif err~="WAIT FOR PERFECT"then
-nextAction=now+0.2
-say("CLICK FAILED: "..tostring(err))
+lastDigAction=now
+nextAction=now+0.25
+say(treasureIsMobile()and tostring(err)or("CLICK FAILED: "..tostring(err)))
 if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
 end
 end
+else
+say("WAITING FOR DIG BAR")
 end
-if now-lastDigAction>8 then
+local restartDelay=veryLowFPS and 75 or(lowFPS and 45 or 15)
+if now-lastDigAction>restartDelay and(not veryLowFPS or lastBarMotionAt==0 or now-lastBarMotionAt>restartDelay)then
 say("RESTARTING DIG")
 pcall(controller.Cancel,controller)
 ownDig=false
 lastDigAction=0
+hitWaitSince=0
+resetHitGuard()
 nextAction=now+0.3
 end
 return 0
 end
-closeMap()
+hitWaitSince,lastHitFrame=0,-1
+resetHitGuard()
+lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
+if not closeMap()then say("CLOSE TREASURE MAP");return 0.3 end
 if not gui then say("WAITING FOR DIG UI");return 0.25 end
 if not ownedMovement then return 0.1 end
 if UIS:GetFocusedTextBox()then say("WAITING FOR TEXT INPUT");return 0.25 end
@@ -7419,7 +7715,7 @@ if inputController and type(inputController.IsWorldInputBlocked)=="function"then
 local ok,locked=pcall(inputController.IsWorldInputBlocked,inputController)
 if ok and locked then say("WAITING FOR GAME INPUT");return 0.25 end
 end
-if now-spotSince<0.4 then say("WAITING FOR SPOT");return 0.1 end
+if now-spotSince<0.2 then say("WAITING FOR SPOT");return 0.05 end
 if beginFailures>=2 and not worldMatches then
 if syncAttempts>=2 then
 say("WORLD NOT SYNCED")
@@ -7443,9 +7739,17 @@ if beginFailures>=2 and beginFailures%3==2 then
 pcall(function()player:RequestStreamAroundAsync(spot,3)end)
 if blocked()then return 0.3 end
 end
+local paused=mobilePause()
+if paused then say(paused);return 0.2 end
 say("STARTING DIG")
 local ok,err=nativeClick()
-local deadline=os.clock()+1.0
+if not ok then
+say(tostring(err))
+if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
+nextAction=os.clock()+0.35
+return 0.15
+end
+local deadline=os.clock()+math.max(2.5,math.min(frameTime*8,10))
 repeat
 if not alive or not enabled then return 0.1 end
 if gui.Enabled or player:GetAttribute("DiggingActive")==true then break end
@@ -7465,11 +7769,14 @@ end
 end
 return 0.1
 end
-toggle(row,function(v)
+settingsUI.setTreasure=toggle(row,function(v)
 enabled=v
+updateTreasureCursor()
 if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
 end)
-settingsUI.treasureShutdown=function()enabled=false;release(true);reset()end
+settingsUI.treasureIsOn=function()return enabled end
+settingsUI.treasureOwnsMovement=function()return ownedMovement end
+settingsUI.treasureShutdown=function()enabled=false;updateTreasureCursor();release(true);reset()end
 say("OFF")
 task.spawn(function()
 while alive do
@@ -8069,7 +8376,7 @@ return ok
 end
 function settingsUI.selectedHatchQuantity(egg)
 local count=egg=="Thanksgiving"and settingsUI.eventQuantityPreference or settingsUI.hatchQuantityPreference
-return count==8 and 8 or(count==3 and 3 or 1)
+return count==8 and 8 or(count==1 and 1 or 3)
 end
 function settingsUI.requestSelectedHatch(egg,count)
 if not eggs[egg]or(count~=1 and count~=3 and count~=8)then return false,"INVALID EGG OR QUANTITY"end
@@ -8126,6 +8433,7 @@ return ok
 end
 end
 local function stopHatch()
+settingsUI.treasureHandoff=false
 eggMode=nil
 eggToken+=1
 eggStatus.Text="OFF"
@@ -8175,7 +8483,6 @@ return math.min(30,2+attempts*attempts+1)
 end
 local function rearm(now,delay)
 restartAfter=math.max(restartAfter,now+(delay or 1.5))
-lastRequestAt=-math.huge
 forceStop=false
 lastProgressAt=now
 wasNative=false
@@ -8193,6 +8500,31 @@ seenSuccesses=settingsUI.hatchWatch
 and settingsUI.hatchWatch.successes or 0
 rearm(now,1.4)
 end
+local pending=settingsUI.quantityPending
+if pending then
+if pending.result then
+settingsUI.quantityPending=nil
+local packet=pending.result
+if packet.Success==true then
+if attempts>0 or not settingsUI.lastHatchConfirmed then
+print("[AGONY HATCH] Confirmed:",pending.egg,pending.count)
+end
+if pending.egg==target then
+settingsUI.lastHatchConfirmed=true
+attempts=0
+end
+else
+attempts=math.min(5,attempts+1)
+restartAfter=math.max(restartAfter,now+math.max(6,backoff()))
+warn("[AGONY HATCH] Rejected:",pending.egg,pending.count,packet.Error or"Unknown")
+end
+elseif now-pending.at>=14 then
+settingsUI.quantityPending=nil
+attempts=math.min(5,attempts+1)
+restartAfter=math.max(restartAfter,now+math.max(8,backoff()))
+warn("[AGONY HATCH] No result:",pending.egg,pending.count,"Seq",pending.seq)
+end
+end
 local allowed,islandReason=settingsUI.canHatchEgg(target)
 if not active()or target~=eggSelected then return 0.5 end
 local paused=not allowed or busyMovement or hatchTradePaused()
@@ -8209,8 +8541,13 @@ return 0.5
 end
 if wasPaused then
 wasPaused=false
-attempts=0
+if settingsUI.treasureHandoff then
+settingsUI.treasureHandoff=false
+lastProgressAt=now
+returnSettleUntil=0
+else
 rearm(now,2.0)
+end
 end
 if native and native~=target then
 if now-lastStopAt>=1.5 then
@@ -8219,6 +8556,11 @@ pcall(settingsUI.nativeAutoStop)
 end
 restartAfter=math.max(restartAfter,now+1.5)
 eggStatus.Text="SWITCHING EGG"
+return 0.5
+end
+if settingsUI.quantityPending then
+local pending=settingsUI.quantityPending
+eggStatus.Text="WAITING FOR "..pending.count.."X HATCH RESULT"
 return 0.5
 end
 local root,hum=currentRoot(),currentHum()
@@ -8291,40 +8633,15 @@ return 1
 end
 local pending=settingsUI.quantityPending
 if pending then
-if pending.result then
-settingsUI.quantityPending=nil
-local packet=pending.result
-if packet.Success==true then
-if attempts>0 or not settingsUI.lastHatchConfirmed then
-print("[AGONY HATCH] Confirmed:",pending.egg,pending.count)
-end
-settingsUI.lastHatchConfirmed=true
-attempts=0
-restartAfter=math.max(restartAfter,now+1.5)
-eggStatus.Text="HATCH CONFIRMED"
-else
-attempts=math.min(5,attempts+1)
-restartAfter=math.max(restartAfter,now+math.max(6,backoff()))
-eggStatus.Text="HATCH REJECTED: "..tostring(packet.Error or"Unknown")
-warn("[AGONY HATCH] Rejected:",pending.egg,pending.count,packet.Error or"Unknown")
-end
-elseif now-pending.at<14 then
 eggStatus.Text="WAITING FOR "..pending.count.."X HATCH RESULT"
-return 0.5
-else
-settingsUI.quantityPending=nil
-attempts=math.min(5,attempts+1)
-restartAfter=math.max(restartAfter,now+math.max(8,backoff()))
-eggStatus.Text="HATCH RESULT TIMEOUT"
-warn("[AGONY HATCH] No result:",pending.egg,pending.count,"Seq",pending.seq)
-end
 return 0.5
 end
 if settingsUI.nativeStopQueued or settingsUI.nativeAutoBusy()then
 eggStatus.Text="FINISHING PREVIOUS HATCH"
 return 0.65
 end
-if far or now<restartAfter then return 0.5 end
+if far then eggStatus.Text="RETURNING TO "..target;return 0.5 end
+if now<restartAfter then eggStatus.Text="WAITING TO RETRY";return 0.5 end
 if now-lastRequestAt>=2.5 then
 lastRequestAt=now
 local ok,reason=settingsUI.requestSelectedHatch(target,count)
@@ -8357,52 +8674,32 @@ end)
 end
 setEgg=toggle(eggRow,function(v)
 if not v then
-if eggMode=="Egg"then
-stopHatch()
-end
+if eggMode=="Egg"and eggSelected~="Thanksgiving"then stopHatch()end
 settingsUI.refreshEventHatch()
 return
 end
-if setters.chest then
-setters.chest(false)
-end
+if eggMode=="Egg"and eggSelected=="Thanksgiving"then stopHatch()end
+eggSelected=settingsUI.normalHatchEgg
+if setters.chest then setters.chest(false)end
 startHatch("Egg")
 settingsUI.refreshEventHatch()
 end)
-do
-local observedNativeButtons=setmetatable({},{__mode="k"})
-local function observeNativeStopButton(item)
-if not item or not item:IsA("GuiButton")or item.Name~="Button"
-or observedNativeButtons[item]then return end
-local auto=item.Parent
-local main=auto and auto.Parent
-local hatching=main and main.Parent
-if not(auto and auto.Name=="Auto"
-and main and main.Name=="Main"
-and hatching and hatching.Name=="Hatching"
-and hatching:IsA("ScreenGui"))then return end
-observedNativeButtons[item]=true
-on(item.Activated,function()
-if not alive or not eggMode or settingsUI.nativeButtonFromHub then return end
-local modeAtPress=eggMode
-task.defer(function()
-if not alive or eggMode~=modeAtPress
-or settingsUI.nativeButtonFromHub then return end
-if workspace:GetAttribute("TS2AutoOpen")==nil then
-if modeAtPress=="Egg"then
+settingsUI.setEventHatch=function(v)
+if not v then
+if eggMode=="Egg"and eggSelected=="Thanksgiving"then
+stopHatch()
+eggSelected=settingsUI.normalHatchEgg
+end
+else
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
 setEgg(false)
+eggSelected="Thanksgiving"
+if setters.chest then setters.chest(false)end
+startHatch("Egg")
 end
 end
-end)
-end)
-end
-local hatching=pg:FindFirstChild("Hatching")
-local main=hatching and hatching:FindFirstChild("Main")
-local auto=main and main:FindFirstChild("Auto")
-observeNativeStopButton(auto and auto:FindFirstChild("Button"))
-on(pg.DescendantAdded,function(item)
-if item.Name=="Button"then observeNativeStopButton(item)end
-end)
+settingsUI.refreshEventHatch()
+if configStateChanged then configStateChanged()end
 end
 do
 local originals=setmetatable({},{__mode="k"})
@@ -9576,40 +9873,44 @@ value=e[1]
 end
 end
 settingsUI.selectHatchEgg=function(value,name)
-eggSelected=value
+if value=="Thanksgiving"or not eggs[value]then return end
+settingsUI.normalHatchEgg=value
 eggSelect.Text=name
-settingsUI.refreshEventHatch()
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+eggSelected=value
 if settingsUI.setDeleteRarity then settingsUI.setDeleteRarity(settingsUI.getDeleteRarity())end
-if eggMode=="Egg"
-and not(
-flags.boss and bossPresent
-)then
-returnToEgg()
+if eggMode=="Egg"and not(flags.boss and bossPresent)then returnToEgg()end
 end
+settingsUI.refreshEventHatch()
+if configStateChanged then configStateChanged()end
 end
 dropdown(eggSelect,eggOptions,settingsUI.selectHatchEgg)
-dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving"}},settingsUI.selectHatchEgg)
+dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving"}},function()settingsUI.eventEggSelect.Text="Thanksgiving Egg"end)
 do
 local choices={{label="1x Hatch",value=1},{label="3x Hatch",value=3},{label="8x Hatch",value=8}}
-settingsUI.hatchQuantityPreference=1
-settingsUI.eventQuantityPreference=1
-dropdown(settingsUI.hatchQuantityButton,choices,function(value,label)
-settingsUI.hatchQuantityPreference=value
-settingsUI.hatchQuantityButton.Text=label
-end)
-dropdown(settingsUI.eventQuantityButton,choices,function(value,label)
-settingsUI.eventQuantityPreference=value
-settingsUI.eventQuantityButton.Text=label
-end)
+settingsUI.normalizeHatchQuantity=function(value)
+local count=tonumber(value)
+return count==8 and 8 or(count==1 and 1 or 3)
+end
+settingsUI.setHatchQuantity=function(value)
+local count=settingsUI.normalizeHatchQuantity(value)
+settingsUI.hatchQuantityPreference=count
+settingsUI.hatchQuantityButton.Text=tostring(count).."x Hatch"
+if configStateChanged then configStateChanged()end
+end
+settingsUI.setEventQuantity=function(value)
+local count=settingsUI.normalizeHatchQuantity(value)
+settingsUI.eventQuantityPreference=count
+settingsUI.eventQuantityButton.Text=tostring(count).."x Hatch"
+if configStateChanged then configStateChanged()end
+end
+settingsUI.setHatchQuantity(3)
+settingsUI.setEventQuantity(3)
+dropdown(settingsUI.hatchQuantityButton,choices,settingsUI.setHatchQuantity)
+dropdown(settingsUI.eventQuantityButton,choices,settingsUI.setEventQuantity)
 end
 on(settingsUI.eventHatchButton.MouseButton1Click,function()
-if eggMode=="Egg"and eggSelected=="Thanksgiving"then
-setEgg(false)
-else
-settingsUI.selectHatchEgg("Thanksgiving","Thanksgiving Egg")
-setEgg(true)
-end
-settingsUI.refreshEventHatch()
+settingsUI.setEventHatch(not(eggMode=="Egg"and eggSelected=="Thanksgiving"))
 end)
 local selectedIsland=1
 local islandOptions={}
@@ -11420,15 +11721,15 @@ do
 local cover,coverFrame,stopped3D
 local selectedColor="White"
 local renderColors={White=Color3.new(1,1,1),Black=Color3.new(0,0,0)}
-dropdown(settingsUI.renderColorButton,{
-{label="White",value="White"},
-{label="Black",value="Black"}
-},function(value)
+settingsUI.setRenderColor=function(value)
 if not renderColors[value]then return end
 selectedColor=value
 settingsUI.renderColorButton.Text=value
 if coverFrame then coverFrame.BackgroundColor3=renderColors[value]end
-end)
+if configStateChanged then configStateChanged()end
+end
+dropdown(settingsUI.renderColorButton,{{label="White",value="White"},{label="Black",value="Black"}},settingsUI.setRenderColor)
+settingsUI.getRenderConfig=function()return{Disabled=cover~=nil,Color=selectedColor}end
 local function whiteOff()
 if stopped3D then
 local restored=pcall(function()Run:Set3dRenderingEnabled(true)end)
@@ -11463,10 +11764,17 @@ type(writefile)=="function"
 and type(readfile)=="function"
 and type(isfile)=="function"
 and type(makefolder)=="function"
+function settingsUI.configFileExists(path)
+if not hasFile then return nil end
+local ok,result=pcall(isfile,path)
+if not ok or type(result)~="boolean"then return nil end
+return result
+end
 local autoLoad=false
 local setAutoload
 local restoringConfig=false
 local autoLoadReady=false
+local manualConfigStarted=false
 local localMetaBackup="AgonyHub_Configs/_autoload_"..tostring(player.UserId)..".json"
 local localConfigBackup=folder.."/_autoload_snapshot.json"
 local function cleanName(str)
@@ -11510,13 +11818,14 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.109",
+Version="11.9.151",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
 Webhook=settingsUI.getWebhookConfig and settingsUI.getWebhookConfig()or nil,
 Island=islands[selectedIsland]and islands[selectedIsland][1]or"Spawn",
 Egg=eggSelected,
+NormalEgg=settingsUI.normalHatchEgg,
 AutoDeleteEnabled=settingsUI.getDeleteEnabled(),
 Craft=settingsUI.getCraftConfig and settingsUI.getCraftConfig()or nil,
 Enchant=settingsUI.getEnchantConfig and settingsUI.getEnchantConfig()or nil,
@@ -11524,9 +11833,14 @@ DeleteRarity=settingsUI.getDeleteRarity(),
 DeleteMutation=settingsUI.getDeleteMutation and settingsUI.getDeleteMutation()or"",
 AutoClaimIndex=settingsUI.indexIsOn(),
 HideIndexRewards=settingsUI.indexHideIsOn(),
-AutoEgg=eggMode=="Egg",
+AutoEgg=eggMode=="Egg"and eggSelected~="Thanksgiving",
+AutoTreasure=settingsUI.treasureIsOn(),
+HatchQuantity=settingsUI.hatchQuantityPreference,
+EventHatchQuantity=settingsUI.eventQuantityPreference,
+Movement=settingsUI.getMovementConfig(),
+Render=settingsUI.getRenderConfig(),
 AutoBuyIsland=settingsUI.islandBuyIsOn(),
-AutoEvent=false,
+AutoEvent=eggMode=="Egg"and eggSelected=="Thanksgiving",
 InfiniteJump=infiniteJump,
 Optimizer=optimizeEnabled,
 AutoLoad=autoLoad,
@@ -11549,6 +11863,8 @@ for _,setter in pairs(setters)do
 setter(false)
 end
 setEgg(false)
+settingsUI.setEventHatch(false)
+settingsUI.setTreasure(false)
 settingsUI.setIndex(false)
 if type(data.ConfigName)=="string"then
 configBox.Text=cleanName(data.ConfigName)
@@ -11568,11 +11884,13 @@ settingsUI.setShrineBlessing(data.ShrineBlessing or"Golden")
 if type(data.AntiAFK)=="boolean"then
 settingsUI.setAntiAfk(data.AntiAFK)
 end
-if type(data.Egg)=="string"
-and eggs[data.Egg]then
-eggSelected=data.Egg
-end
-eggSelect.Text=eggSelected.." Egg"
+local normal=data.NormalEgg or data.Egg
+if type(normal)~="string"or normal=="Thanksgiving"or not eggs[normal]then normal="Basic"end
+settingsUI.normalHatchEgg=normal
+eggSelected=normal
+eggSelect.Text=normal.." Egg"
+settingsUI.setHatchQuantity(data.HatchQuantity)
+settingsUI.setEventQuantity(data.EventHatchQuantity)
 settingsUI.refreshEventHatch()
 if settingsUI.setDeleteEnabled then settingsUI.setDeleteEnabled(false)end
 settingsUI.setDeleteRarity(data.DeleteRarity or"")
@@ -11587,6 +11905,16 @@ setOptimizer(
 data.Optimizer==true
 )
 if settingsUI.setWhite then settingsUI.setWhite(false)end
+do
+local movement=type(data.Movement)=="table"and data.Movement or{}
+settingsUI.setWalkSpeedValue(movement.WalkSpeedValue or 60)
+settingsUI.setAntiKnockback(movement.AntiKnockback==true)
+settingsUI.setNoclip(movement.Noclip==true)
+settingsUI.setWalkSpeed(movement.WalkSpeedEnabled==true)
+local render=type(data.Render)=="table"and data.Render or{}
+settingsUI.setRenderColor(render.Color=="Black"and"Black"or"White")
+settingsUI.setWhite(render.Disabled==true)
+end
 if type(data.Island)=="string"then
 for index,entry in ipairs(islands)do
 if entry[1]==data.Island then
@@ -11602,8 +11930,8 @@ end
 if type(data.Webhook)=="table"and settingsUI.applyWebhookConfig then
 pcall(settingsUI.applyWebhookConfig,data.Webhook)
 end
-if data.AutoLoad==true and not autoLoad and setAutoload then
-pcall(setAutoload,true)
+if type(data.AutoLoad)=="boolean"and data.AutoLoad~=autoLoad and setAutoload then
+pcall(setAutoload,data.AutoLoad)
 end
 if type(data.Main)=="table"then
 for k,setter in pairs(setters)do
@@ -11618,7 +11946,9 @@ settingsUI.setIslandBuy(false)
 settingsUI.setIslandBuy(data.AutoBuyIsland)
 end
 settingsUI.setShrine(data.AutoShrine==true)
-if data.AutoEgg==true then
+if data.AutoEvent==true or(data.AutoEgg==true and data.Egg=="Thanksgiving")then
+settingsUI.setEventHatch(true)
+elseif data.AutoEgg==true then
 setEgg(true)
 end
 if settingsUI.applyCraftConfig then
@@ -11633,12 +11963,27 @@ local function applyData(data)
 local earlier=restoringConfig
 restoringConfig=true
 local ok,applied=pcall(applyDataCore,data)
+local treasureOK,treasureError=pcall(function()
+if type(data)~="table"then return end
+local desired=data.AutoTreasure==true
+settingsUI.setTreasure(desired)
+if settingsUI.treasureIsOn()~=desired then error("AUTO TREASURE APPLY MISMATCH")end
+end)
 restoringConfig=earlier
+if not treasureOK then error(treasureError)end
 if not ok then error(applied)end
 if applied==true and type(configStateChanged)=="function"then
 configStateChanged()
 end
 return applied
+end
+local function beginManualConfig()
+local deadline=os.clock()+12
+while restoringConfig and alive and os.clock()<deadline do task.wait(0.05)end
+if restoringConfig or not alive then return false end
+manualConfigStarted=true
+autoLoadReady=true
+return true
 end
 do
 local keyOrder={"best","tap","chest","quest","rebirth","boss"}
@@ -11702,9 +12047,9 @@ local ok,contents=pcall(function()
 return Http:JSONEncode({Name=cleanName(configBox.Text),AutoLoad=autoLoad})
 end)
 if not ok then return false end
-local mainOK=pcall(writefile,folder.."/_meta.json",contents)
+local mainOK,result=pcall(writefile,folder.."/_meta.json",contents)
 pcall(writefile,localMetaBackup,contents)
-return mainOK
+return mainOK and result~=false
 end
 setAutoload=toggle(autoloadRow,function(v)
 if v and not hasFile then error("Auto Load requires a persistent file API")end
@@ -11724,7 +12069,7 @@ local function add(name)
 if type(name)~="string"or not name:match("^[%w_%-]+$")
 or name:sub(1,1)=="_"then return end
 local path=folder.."/"..name..".json"
-if not hasFile or not isfile(path)then return end
+if settingsUI.configFileExists(path)~=true then return end
 local ok,data=pcall(function()return Http:JSONDecode(readfile(path))end)
 if not ok or type(data)~="table"
 or(type(data.Main)~="table"and data.AutoEgg==nil
@@ -11743,7 +12088,7 @@ add(p:match("/([%w_%-]+)%.json$"))
 end
 end
 end
-if hasFile and isfile(configIndexPath)then
+if settingsUI.configFileExists(configIndexPath)==true then
 local ok,manifest=pcall(function()
 return Http:JSONDecode(readfile(configIndexPath))
 end)
@@ -11751,7 +12096,7 @@ if ok and type(manifest)=="table"then
 for _,name in ipairs(manifest)do add(name)end
 end
 end
-if hasFile and isfile(folder.."/"..cleanName(configBox.Text)..".json")then
+if settingsUI.configFileExists(folder.."/"..cleanName(configBox.Text)..".json")==true then
 add(cleanName(configBox.Text))
 end
 table.sort(names)
@@ -11776,16 +12121,22 @@ local snapshot=configData()
 snapshot.ConfigName=name
 local serialOK,body=pcall(function()return Http:JSONEncode(snapshot)end)
 if not serialOK or type(body)~="string"then return false,"ENCODE FAILED"end
-if lastSavedPath==path and lastSavedBody==body and isfile(path)then
+if lastSavedPath==path and lastSavedBody==body and settingsUI.configFileExists(path)==true then
 return saveMeta(),"ALREADY SAVED"
 end
-local ok=pcall(writefile,path,body)
-if not ok then return false,"SAVE FAILED"end
+local ok,result=pcall(writefile,path,body)
+if not ok or result==false then return false,"SAVE FAILED"end
 local verified,valid=pcall(function()
 if not isfile(path)then return false end
 local stored=Http:JSONDecode(readfile(path))
 return type(stored)=="table"and stored.ConfigName==name
 and stored.AutoLoad==autoLoad
+and stored.AutoTreasure==snapshot.AutoTreasure
+and stored.AutoEgg==snapshot.AutoEgg
+and stored.AutoEvent==snapshot.AutoEvent
+and stored.NormalEgg==snapshot.NormalEgg
+and stored.HatchQuantity==snapshot.HatchQuantity
+and stored.EventHatchQuantity==snapshot.EventHatchQuantity
 end)
 if not verified or not valid then return false,"SAVE FAILED"end
 pcall(writefile,localConfigBackup,body)
@@ -11829,7 +12180,8 @@ if not settingsUI.configFilesList.Visible then return end
 for _,obj in ipairs(settingsUI.configFilesList:GetChildren())do
 if obj:IsA("GuiButton")or obj:IsA("TextLabel")then obj:Destroy()end
 end
-local files=listSavedConfigs()
+local ok,files=pcall(listSavedConfigs)
+if not ok then files={} end
 if#files==0 then
 local empty=label(settingsUI.configFilesList,"NO SAVED CONFIGS",
 UDim2.new(1,-8,0,28),nil,10)
@@ -11851,8 +12203,8 @@ end
 end
 on(settingsUI.configFilesButton.MouseButton1Click,openConfigFiles)
 on(saveButton.MouseButton1Click,function()
-local ok,result=saveCurrentConfig()
-notice(saveButton,ok and result or result or"SAVE FAILED")
+local called,ok,result=pcall(saveCurrentConfig)
+notice(saveButton,called and(result or(ok and"SAVED"or"SAVE FAILED"))or"SAVE FAILED")
 end)
 end
 local SHARED_PREFIX="AGONYCFG4-"
@@ -11944,7 +12296,12 @@ type(config.Craft)=="table"and config.Craft or{},
 type(config.Enchant)=="table"and config.Enchant or{},
 {Mythic=tonumber(trade.Thresholds and trade.Thresholds.Mythic)or 50,
 Godly=tonumber(trade.Thresholds and trade.Thresholds.Godly)or 20},
-false
+false,
+{AutoTreasure=config.AutoTreasure==true,HatchQuantity=settingsUI.normalizeHatchQuantity(config.HatchQuantity),
+EventHatchQuantity=settingsUI.normalizeHatchQuantity(config.EventHatchQuantity),
+NormalEgg=config.NormalEgg,
+Movement=type(config.Movement)=="table"and config.Movement or{},
+Render=type(config.Render)=="table"and config.Render or{}}
 }
 local json=Http:JSONEncode(packed)
 return SHARED_PREFIX..sharedEncode64(json).."-"..sharedChecksum(json)
@@ -11998,8 +12355,9 @@ local bit=function(index)return sharedHasBit(packed[4],index)end
 local uid=tonumber(packed[5])or 0
 local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
+local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.87",
+Version="11.9.151",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -12016,7 +12374,13 @@ DeleteRarity=type(packed[12])=="string"and packed[12]or"",
 DeleteMutation=packed[1]==4 and type(packed[13])=="string"and packed[13]or(packed[1]==3 and"Normal"or""),
 AutoClaimIndex=(packed[1]==4 and packed[14]==true)or(packed[1]==3 and packed[13]==true),
 HideIndexRewards=(packed[1]==4 and packed[15]~=false)or(packed[1]==3 and packed[14]~=false),
-AutoEgg=bit(0),AutoEvent=false,
+AutoEgg=bit(0)and packed[9]~="Thanksgiving",AutoEvent=bit(1)or(bit(0)and packed[9]=="Thanksgiving"),
+NormalEgg=extension.NormalEgg or(packed[9]~="Thanksgiving"and packed[9]or"Basic"),
+AutoTreasure=extension.AutoTreasure==true,
+HatchQuantity=settingsUI.normalizeHatchQuantity(extension.HatchQuantity),
+EventHatchQuantity=settingsUI.normalizeHatchQuantity(extension.EventHatchQuantity),
+Movement=type(extension.Movement)=="table"and extension.Movement or nil,
+Render=type(extension.Render)=="table"and extension.Render or nil,
 AutoBuyIsland=buyPreference,
 AutoDeleteEnabled=packed[1]==4 and packed[17]==true,
 Craft=packed[1]==4 and type(packed[18])=="table"and packed[18]or nil,
@@ -12044,17 +12408,16 @@ local legacy=settingsUI.decodeCompact(code:upper())
 if legacy then return legacy,nil end
 return nil,"INVALID CODE"
 end
-local function clipboardFunction()
-return(type(setclipboard)=="function"and setclipboard)
-or(type(toclipboard)=="function"and toclipboard)
-or nil
+local function clipboardFunction(code)
+for _,fn in pairs({setclipboard=setclipboard,toclipboard=toclipboard})do
+if type(fn)=="function"then
+local ok,result=pcall(fn,code)
+if ok and result~=false then return true end
+end
+end
+return false
 end
 on(copyButton.MouseButton1Click,function()
-local clipboard=clipboardFunction()
-if not clipboard then
-notice(copyButton,"NO CLIP API")
-return
-end
 local ok,code=pcall(function()
 task.wait()
 local config=configData()
@@ -12066,14 +12429,38 @@ or decoded.DeleteRarity~=config.DeleteRarity
 or decoded.DeleteMutation~=config.DeleteMutation then
 error("AUTO DELETE CONFIG MISMATCH")
 end
+if decoded.AutoTreasure~=config.AutoTreasure
+or decoded.AutoEgg~=config.AutoEgg
+or decoded.AutoEvent~=config.AutoEvent
+or decoded.NormalEgg~=config.NormalEgg
+or decoded.HatchQuantity~=config.HatchQuantity
+or decoded.EventHatchQuantity~=config.EventHatchQuantity then
+error("TREASURE OR HATCH CONFIG MISMATCH")
+end
+for _,key in ipairs({"Movement","Render"})do
+if type(decoded[key])~="table"then error("CONFIG MISSING "..key)end
+for k,v in pairs(config[key])do
+if decoded[key][k]~=v then error("CONFIG MISMATCH "..key.."."..k)end
+end
+end
 return portable
 end)
 if not ok or type(code)~="string"then
 notice(copyButton,"ENCODE ERROR")
 return
 end
-local copied=pcall(clipboard,code)
-notice(copyButton,copied and"COPIED"or"COPY FAILED")
+if clipboardFunction(code)then
+notice(copyButton,"COPIED")
+else
+local box=settingsUI.pasteBox
+box.Text=code
+pcall(function()
+box:CaptureFocus()
+box.CursorPosition=#code+1
+box.SelectionStart=1
+end)
+notice(copyButton,"COPY TEXT BELOW")
+end
 end)
 on(loadButton.MouseButton1Click,function()
 if not hasFile then notice(loadButton,"NO FILE API")return end
@@ -12083,7 +12470,9 @@ local ok,data=pcall(function()
 return Http:JSONDecode(readfile(folder.."/"..name..".json"))
 end)
 if ok and type(data)=="table"then
+if not beginManualConfig()then notice(loadButton,"TRY AGAIN");return end
 local okApply,applied=pcall(applyData,data)
+if not okApply then consoleWarn("[AGONY CONFIG] Load error:",tostring(applied))end
 notice(loadButton,(okApply and applied==true)and"LOADED"or"ERROR")
 else
 notice(loadButton,"NOT FOUND")
@@ -12099,6 +12488,7 @@ notice(settingsUI.resetConfigButton,"CONFIRM")
 return
 end
 resetArmedUntil=0
+if not beginManualConfig()then notice(settingsUI.resetConfigButton,"TRY AGAIN");return end
 applyingPastedConfig=true
 local ok,result=pcall(function()
 setAutoload(false)
@@ -12111,18 +12501,24 @@ if ok and result==true then settingsUI.pasteBox.Text=""end
 notice(settingsUI.resetConfigButton,ok and result==true and"RESET DONE"or"RESET ERROR")
 end)
 local function applySharedConfig(data)
+if not beginManualConfig()then notice(settingsUI.applyCodeButton,"TRY AGAIN");return end
 local ok,applied=pcall(applyData,data)
 if not ok or applied~=true then
+consoleWarn("[AGONY CONFIG] Apply error:",tostring(applied))
 notice(settingsUI.applyCodeButton,"APPLY ERROR")
 return
 end
-local saved,result=settingsUI.saveCurrentConfig()
-if saved then
+if settingsUI.treasureIsOn()~=(data.AutoTreasure==true)then
+consoleWarn("[AGONY CONFIG] Auto Treasure mismatch after import")
+notice(settingsUI.applyCodeButton,"TREASURE ERROR")
+return
+end
+local called,saved,result=pcall(settingsUI.saveCurrentConfig)
+if called and saved then
 notice(settingsUI.applyCodeButton,"AUTO SAVED")
-elseif result=="NO FILE API"then
-notice(settingsUI.applyCodeButton,"APPLIED ONLY")
 else
-notice(settingsUI.applyCodeButton,"SAVE FAILED")
+notice(settingsUI.applyCodeButton,"APPLIED ONLY")
+if not called or result~="NO FILE API"then consoleWarn("[AGONY CONFIG] Applied; local save unavailable")end
 end
 end
 on(settingsUI.applyCodeButton.MouseButton1Click,function()
@@ -12155,7 +12551,7 @@ end
 end
 end)
 task.defer(function()
-if not hasFile or not ensureFolder()then
+if manualConfigStarted or not hasFile or not ensureFolder()then
 autoLoadReady=true
 return
 end
@@ -12167,7 +12563,7 @@ end)
 return ok and type(obj)=="table"and obj or nil
 end
 local meta=readJson(folder.."/_meta.json")or readJson(localMetaBackup)
-if type(meta)~="table"then
+if manualConfigStarted or type(meta)~="table"then
 autoLoadReady=true
 return
 end
@@ -12200,9 +12596,9 @@ consoleWarn("[AGONY CONFIG] Auto Load restore saved but resave failed:",tostring
 end
 else
 restoringConfig=false
-local primaryExists=pcall(function()return isfile(path)end)and isfile(path)
-local backupExists=pcall(function()return isfile(localConfigBackup)end)and isfile(localConfigBackup)
-if primaryExists or backupExists then
+local primaryExists=settingsUI.configFileExists(path)
+local backupExists=settingsUI.configFileExists(localConfigBackup)
+if primaryExists~=false or backupExists~=false then
 consoleWarn("[AGONY CONFIG] Saved Auto Load config unreadable; NOT overwriting")
 return
 end
@@ -13145,7 +13541,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.130] Ready"
+"[AGONY HUB DEV V11.9.151] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13167,5 +13563,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.130 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.151 STARTUP ERROR]",err)
 end
