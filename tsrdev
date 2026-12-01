@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.155",
+"11.9.156",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7084,6 +7084,35 @@ local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
 local nextWalkRecovery,walkAttempts=0,0
+local walkWarningPending,nextWarningScan=false,0
+local seenWalkWarnings=setmetatable({},{__mode="k"})
+local function scanWalkWarning(now)
+if now<nextWarningScan then return end
+nextWarningScan=now+0.35
+local visibleWarnings={}
+for _,obj in ipairs(pg:GetDescendants())do
+if obj:IsA("TextLabel")or obj:IsA("TextButton")then
+local raw=obj.Text
+local normalized=string.lower(string.gsub(raw,"<[^>]*>","")):gsub("%s+"," ")
+if string.match(normalized,"^%s*walk up to the x to dig[%.!]?%s*$")or string.match(normalized,"^%s*walk up to the x to dig[%.!]?%s*%(%d+x%)%s*$")then
+local visible=true
+local parent=obj
+while parent and parent~=pg do
+if(parent:IsA("GuiObject")and not parent.Visible)or(parent:IsA("LayerCollector")and not parent.Enabled)or(parent:IsA("CanvasGroup")and parent.GroupTransparency>=0.99)then visible=false;break end
+parent=parent.Parent
+end
+if visible and obj.TextTransparency<0.99 then
+visibleWarnings[obj]=raw
+if seenWalkWarnings[obj]~=raw then walkWarningPending=true;nextWalkRecovery=0 end
+end
+end
+end
+end
+for obj in pairs(seenWalkWarnings)do
+if not visibleWarnings[obj]then seenWalkWarnings[obj]=nil end
+end
+for obj,raw in pairs(visibleWarnings)do seenWalkWarnings[obj]=raw end
+end
 local pcFocused=true
 local mouseInputSerial,mouseAcceptedSerial,beginInputFailures=0,0,0
 local returnStarted=0
@@ -7347,6 +7376,7 @@ lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 nextTravel,nextAction=0,0
 digMap,beginFailures,syncDeadline,syncAttempts,spotSince=key,0,0,0,0
 nextWalkRecovery,walkAttempts=0,0
+walkWarningPending,nextWarningScan=false,0
 beginInputFailures=0
 ownDig=false
 end
@@ -7475,11 +7505,30 @@ if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
 return false
 end
 local away=walkTo(destination)
-if not active()then return true end
-if away then task.wait(0.45)end
-if active()then walkTo(Vector3.new(spot.X,origin.Y,spot.Z))end
-if active()then hum:MoveTo(root.Position);task.wait(0.35)end
-return true
+if not active()then return false end
+local outside=not cfg.InRange(spot,root.Position)
+if away and outside then
+local deadline=os.clock()+math.max(1.2,math.min(frameTime*3,3.5))
+local earliest=os.clock()+math.max(0.45,math.min(frameTime,1))
+repeat
+if not active()then return false end
+if os.clock()>=earliest and player:GetAttribute("AtTreasureSpot")~=true then break end
+task.wait(0.05)
+until os.clock()>=deadline
+end
+local back=active()and walkTo(Vector3.new(spot.X,origin.Y,spot.Z))
+if not active()then return false end
+hum:MoveTo(root.Position)
+if back and cfg.InRange(spot,root.Position)then
+local deadline=os.clock()+math.max(1.2,math.min(frameTime*3,3.5))
+local earliest=os.clock()+0.25
+repeat
+if not active()then return false end
+if os.clock()>=earliest and player:GetAttribute("AtTreasureSpot")==true then break end
+task.wait(0.05)
+until os.clock()>=deadline
+end
+return away and outside and back and cfg.InRange(spot,root.Position)
 end
 local function directReturn()
 if eggMode~="Egg"or not settingsUI.treasureEggStand then return false end
@@ -7672,6 +7721,7 @@ if now<nextAction and not digging then return 0.03 end
 if digging then
 beginFailures=0;syncAttempts=0;syncDeadline=0
 nextWalkRecovery=0
+walkWarningPending=false
 local paused=mobilePause()
 if paused then
 lastDigAction=now
@@ -7831,15 +7881,21 @@ if not treasureIsMobile()and not pcFocused then
 if lastClickError~="ROBLOX WINDOW NOT FOCUSED"then consoleWarn("[AGONY TREASURE]","ROBLOX WINDOW NOT FOCUSED");lastClickError="ROBLOX WINDOW NOT FOCUSED"end
 return 0.3
 end
-if now>=nextWalkRecovery and (walkAttempts==0 or beginFailures>0 or(now-spotSince>=0.6 and player:GetAttribute("AtTreasureSpot")~=true))then
+scanWalkWarning(os.clock())
+if now>=nextWalkRecovery and (walkWarningPending or walkAttempts==0 or beginFailures>0 or(now-spotSince>=0.6 and player:GetAttribute("AtTreasureSpot")~=true))then
+local warned=walkWarningPending
+walkWarningPending=false
 walkAttempts=walkAttempts+1
 nextWalkRecovery=now+6
+if warned then consoleWarn("[AGONY TREASURE]","Walk-up warning detected; repositioning")end
 if walkRecovery(root,hum,spot,key)then
 nextWalkRecovery=os.clock()+6
 spotSince=0
 nextAction=os.clock()+0.15
 return 0.1
 end
+if warned then nextWalkRecovery=os.clock()+1.5;consoleWarn("[AGONY TREASURE]","Walk recovery incomplete; retrying normally")end
+return 0.15
 end
 say("STARTING DIG")
 local beforeInput=mouseInputSerial
@@ -7866,6 +7922,11 @@ repeat
 if startedDig()then break end
 if blocked()or not ownedMovement or root~=currentRoot()or gui.Parent==nil then return 0.1 end
 local clock=os.clock()
+scanWalkWarning(clock)
+if walkWarningPending then
+nextAction=math.max(clock,nextWalkRecovery)
+return 0.05
+end
 if clock>=nextClick and canStart()then
 local sent,why=nativeClick(canStart,pcMode and beginInputFailures%2==1)
 if sent then ok=true;beginInputFailures=beginInputFailures+1 else err=why end
@@ -11952,7 +12013,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.155",
+Version="11.9.156",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12491,7 +12552,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.155",
+Version="11.9.156",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13675,7 +13736,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.155] Ready"
+"[AGONY HUB DEV V11.9.156] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13697,5 +13758,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.155 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.156 STARTUP ERROR]",err)
 end
