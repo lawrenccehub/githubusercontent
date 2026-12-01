@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.160",
+"11.9.161",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7084,6 +7084,7 @@ local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
 local nextWalkRecovery,walkAttempts=0,0
+local walkDirection,walkRejected,walkRouteWarned=1,{},false
 local beginTapCount,beginTapReadyAt=0,0
 local walkWarningPending,nextWarningScan=false,0
 local seenWalkWarnings=setmetatable({},{__mode="k"})
@@ -7428,6 +7429,8 @@ lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 nextTravel,nextAction=0,0
 digMap,beginFailures,syncDeadline,syncAttempts,spotSince=key,0,0,0,0
 nextWalkRecovery,walkAttempts=0,0
+walkDirection,walkRouteWarned=1,false
+table.clear(walkRejected)
 beginTapCount,beginTapReadyAt=0,0
 walkWarningPending,nextWarningScan=false,0
 beginInputFailures=0
@@ -7509,6 +7512,29 @@ return ok and replica and replica.Data and mapKey(replica.Data.TreasureHunt)==ke
 end
 if not active()then return false end
 local origin=root.Position
+local startWorld=player:GetAttribute("World")
+local okStart,startReplica=pcall(dc.GetReplica,dc)
+local startData=okStart and startReplica and startReplica.Data
+local startReplicaWorld=startData and startData.Progression and startData.Progression.World
+local selectedDirection,routeInvalid
+local function rejectRoute(reason)
+if selectedDirection and not routeInvalid then
+walkRejected[selectedDirection]=true
+routeInvalid=true
+nextTravel=0
+spotSince=0
+consoleWarn("[AGONY TREASURE]","Recovery route rejected:",reason,selectedDirection)
+end
+if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
+return false
+end
+local function changedWorld()
+local current=player:GetAttribute("World")
+if startWorld~=nil and current~=nil and current~=startWorld then return true end
+local ok,replica=pcall(dc.GetReplica,dc)
+local progression=ok and replica and replica.Data and replica.Data.Progression
+return startReplicaWorld~=nil and progression and progression.World~=nil and progression.World~=startReplicaWorld
+end
 local params=RaycastParams.new()
 params.FilterType=Enum.RaycastFilterType.Exclude
 params.FilterDescendantsInstances={player.Character}
@@ -7516,33 +7542,82 @@ params.RespectCanCollide=true
 local floor=workspace:Raycast(origin+Vector3.new(0,1,0),Vector3.new(0,-12,0),params)
 if not floor or floor.Material==Enum.Material.Water then return false end
 local distance=math.min(12+math.max(0,walkAttempts-1)*4,24)
-local directions={root.CFrame.LookVector,-root.CFrame.LookVector,root.CFrame.RightVector,-root.CFrame.RightVector,root.CFrame.LookVector+root.CFrame.RightVector,root.CFrame.LookVector-root.CFrame.RightVector,-root.CFrame.LookVector+root.CFrame.RightVector,-root.CFrame.LookVector-root.CFrame.RightVector}
-local destination
-for _,radius in ipairs({distance,math.max(10,distance-4),9})do
-for _,dir in ipairs(directions)do
-local flat=Vector3.new(dir.X,0,dir.Z)
-if flat.Magnitude>0.1 then
-flat=flat.Unit
-local center=Vector3.new(spot.X,origin.Y,spot.Z)
-local candidate=center+flat*radius
-local displacement=candidate-origin
-local clear=displacement.Magnitude>2 and not workspace:Raycast(origin,displacement,params)and not workspace:Raycast(origin-Vector3.new(0,1.5,0),displacement,params)
-if clear then
-local steps=math.max(5,math.ceil(displacement.Magnitude/2))
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances={player.Character}
+overlap.RespectCanCollide=false
+local portalParts={}
+local queryOK,nearby=pcall(function()
+return workspace:GetPartBoundsInBox(CFrame.new(spot),Vector3.new(68,28,68),overlap)
+end)
+if queryOK then
+for _,part in ipairs(nearby)do
+local node=part
+while node and node~=workspace do
+local name=node.Name:lower()
+if name:find("portal",1,true)or name:find("teleport",1,true)then
+portalParts[#portalParts+1]=part
+break
+end
+node=node.Parent
+end
+end
+end
+local function crossesPortal(point)
+for _,part in ipairs(portalParts)do
+if part.Parent then
+local p=part.CFrame:PointToObjectSpace(point)
+local half=part.Size*0.5
+if math.abs(p.X)<=half.X+3 and math.abs(p.Y)<=half.Y+5 and math.abs(p.Z)<=half.Z+3 then return true end
+end
+end
+return false
+end
+local function safeSegment(from,to)
+local displacement=to-from
+if displacement.Magnitude<=2 or workspace:Raycast(from,displacement,params)or workspace:Raycast(from-Vector3.new(0,1.5,0),displacement,params)then return false end
+local steps=math.max(5,math.ceil(displacement.Magnitude/1.5))
 for i=1,steps do
-local p=origin+displacement*(i/steps)
+local p=from+displacement*(i/steps)
 local ground=workspace:Raycast(p+Vector3.new(0,1,0),Vector3.new(0,-12,0),params)
-if not ground or ground.Material==Enum.Material.Water or ground.Normal.Y<0.6 or math.abs(ground.Position.Y-floor.Position.Y)>2 then clear=false;break end
+if crossesPortal(p)or not ground or ground.Material==Enum.Material.Water or ground.Normal.Y<0.6 or math.abs(ground.Position.Y-floor.Position.Y)>2 then return false end
 end
+return true
 end
-if clear then destination=candidate;break end
+local destination
+local center=Vector3.new(spot.X,origin.Y,spot.Z)
+for offset=0,15 do
+local direction=(walkDirection+offset-1)%16+1
+if not walkRejected[direction]then
+local angle=(direction-1)*math.pi/8
+local flat=Vector3.new(math.cos(angle),0,math.sin(angle))
+for _,radius in ipairs({distance,math.max(10,distance-4),9})do
+local candidate=center+flat*radius
+if safeSegment(origin,candidate)and safeSegment(candidate,center)then destination=candidate;selectedDirection=direction;break end
 end
 end
 if destination then break end
 end
-if not destination then return false end
+if not destination then
+if not walkRouteWarned then consoleWarn("[AGONY TREASURE]","No safe recovery route; waiting instead of entering a portal");walkRouteWarned=true end
+nextWalkRecovery=os.clock()+4
+return false
+end
+walkRouteWarned=false
+walkDirection=selectedDirection%16+1
+local function checkRoute(point,from)
+if changedWorld()then return rejectRoute("world changed")end
+local pos=root.Position
+local path=Vector3.new(point.X-from.X,0,point.Z-from.Z)
+local relative=Vector3.new(pos.X-from.X,0,pos.Z-from.Z)
+local progress=path.Magnitude>0.01 and math.clamp(relative:Dot(path)/(path:Dot(path)),0,1)or 0
+if (relative-path*progress).Magnitude>6 or math.abs(pos.Y-origin.Y)>7 then return rejectRoute("unexpected displacement")end
+return true
+end
 local function walkTo(point)
 if not active()then return false end
+local from=root.Position
+if not checkRoute(point,from)then return false end
 hum:MoveTo(point)
 local limit=os.clock()+math.clamp((root.Position-point).Magnitude/math.max(hum.WalkSpeed,1)*2+0.75,1.25,7)
 repeat
@@ -7550,6 +7625,7 @@ if not active()then
 if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
 return false
 end
+if not checkRoute(point,from)then return false end
 local delta=root.Position-point
 if Vector3.new(delta.X,0,delta.Z).Magnitude<=1.25 then return true end
 task.wait(0.05)
@@ -7558,25 +7634,27 @@ if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
 return false
 end
 local away=walkTo(destination)
-if not active()then return false end
+if routeInvalid or not active()then return false end
 local outside=not cfg.InRange(spot,root.Position)
 if away and outside then
 local deadline=os.clock()+math.max(1.2,math.min(frameTime*3,3.5))
 local earliest=os.clock()+math.max(0.45,math.min(frameTime,1))
 repeat
 if not active()then return false end
+if not checkRoute(destination,origin)then return false end
 if os.clock()>=earliest and player:GetAttribute("AtTreasureSpot")~=true then break end
 task.wait(0.05)
 until os.clock()>=deadline
 end
 local back=active()and walkTo(Vector3.new(spot.X,origin.Y,spot.Z))
-if not active()then return false end
+if routeInvalid or not active()then return false end
 hum:MoveTo(root.Position)
 if back and cfg.InRange(spot,root.Position)then
 local deadline=os.clock()+math.max(1.2,math.min(frameTime*3,3.5))
 local earliest=os.clock()+0.25
 repeat
 if not active()then return false end
+if not checkRoute(Vector3.new(spot.X,origin.Y,spot.Z),destination)then return false end
 if os.clock()>=earliest and player:GetAttribute("AtTreasureSpot")==true then break end
 task.wait(0.05)
 until os.clock()>=deadline
@@ -7959,7 +8037,7 @@ spotSince=0
 nextAction=os.clock()+0.15
 return 0.1
 end
-nextWalkRecovery=os.clock()+1.5
+nextWalkRecovery=math.max(nextWalkRecovery,os.clock()+1.5)
 return 0.15
 end
 say("STARTING DIG")
@@ -12080,7 +12158,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.160",
+Version="11.9.161",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12619,7 +12697,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.160",
+Version="11.9.161",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13803,7 +13881,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.160] Ready"
+"[AGONY HUB DEV V11.9.161] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13825,5 +13903,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.160 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.161 STARTUP ERROR]",err)
 end
