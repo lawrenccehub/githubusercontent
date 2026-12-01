@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.156",
+"11.9.157",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7084,6 +7084,7 @@ local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
 local nextWalkRecovery,walkAttempts=0,0
+local beginTapCount,beginTapReadyAt=0,0
 local walkWarningPending,nextWarningScan=false,0
 local seenWalkWarnings=setmetatable({},{__mode="k"})
 local function scanWalkWarning(now)
@@ -7376,6 +7377,7 @@ lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 nextTravel,nextAction=0,0
 digMap,beginFailures,syncDeadline,syncAttempts,spotSince=key,0,0,0,0
 nextWalkRecovery,walkAttempts=0,0
+beginTapCount,beginTapReadyAt=0,0
 walkWarningPending,nextWarningScan=false,0
 beginInputFailures=0
 ownDig=false
@@ -7721,6 +7723,7 @@ if now<nextAction and not digging then return 0.03 end
 if digging then
 beginFailures=0;syncAttempts=0;syncDeadline=0
 nextWalkRecovery=0
+beginTapCount,beginTapReadyAt=0,0
 walkWarningPending=false
 local paused=mobilePause()
 if paused then
@@ -7852,7 +7855,7 @@ local ok,locked=pcall(inputController.IsWorldInputBlocked,inputController)
 if ok and locked then say("WAITING FOR GAME INPUT");return 0.25 end
 end
 if now-spotSince<0.2 then say("WAITING FOR SPOT");return 0.05 end
-if beginFailures>=2 and not worldMatches then
+if beginTapCount<3 and beginFailures>=2 and not worldMatches then
 if syncAttempts>=2 then
 say("WORLD NOT SYNCED")
 return 1
@@ -7871,7 +7874,7 @@ warn("[AGONY TREASURE] Direct dig did not start; world mismatch:",world,replicaW
 end
 return 0.3
 end
-if beginFailures>=2 and beginFailures%3==2 then
+if beginTapCount<3 and beginFailures>=2 and beginFailures%3==2 then
 pcall(function()player:RequestStreamAroundAsync(spot,3)end)
 if blocked()then return 0.3 end
 end
@@ -7882,19 +7885,22 @@ if lastClickError~="ROBLOX WINDOW NOT FOCUSED"then consoleWarn("[AGONY TREASURE]
 return 0.3
 end
 scanWalkWarning(os.clock())
-if now>=nextWalkRecovery and (walkWarningPending or walkAttempts==0 or beginFailures>0 or(now-spotSince>=0.6 and player:GetAttribute("AtTreasureSpot")~=true))then
+if beginTapCount>=3 then
+if now<beginTapReadyAt or now<nextWalkRecovery then return 0.1 end
 local warned=walkWarningPending
 walkWarningPending=false
 walkAttempts=walkAttempts+1
-nextWalkRecovery=now+6
-if warned then consoleWarn("[AGONY TREASURE]","Walk-up warning detected; repositioning")end
+nextWalkRecovery=now+1.5
+consoleWarn("[AGONY TREASURE]",warned and "3 taps without dig; walk-up warning detected"or"3 taps without dig; repositioning")
 if walkRecovery(root,hum,spot,key)then
-nextWalkRecovery=os.clock()+6
+beginTapCount,beginTapReadyAt=0,0
+walkWarningPending=false
+nextWalkRecovery=0
 spotSince=0
 nextAction=os.clock()+0.15
 return 0.1
 end
-if warned then nextWalkRecovery=os.clock()+1.5;consoleWarn("[AGONY TREASURE]","Walk recovery incomplete; retrying normally")end
+nextWalkRecovery=os.clock()+1.5
 return 0.15
 end
 say("STARTING DIG")
@@ -7923,21 +7929,23 @@ if startedDig()then break end
 if blocked()or not ownedMovement or root~=currentRoot()or gui.Parent==nil then return 0.1 end
 local clock=os.clock()
 scanWalkWarning(clock)
-if walkWarningPending then
-nextAction=math.max(clock,nextWalkRecovery)
-return 0.05
-end
-if clock>=nextClick and canStart()then
+if beginTapCount>=3 and clock>=beginTapReadyAt then break end
+if beginTapCount<3 and clock>=nextClick and canStart()then
 local sent,why=nativeClick(canStart,pcMode and beginInputFailures%2==1)
-if sent then ok=true;beginInputFailures=beginInputFailures+1 else err=why end
+if sent then
+ok=true
+beginInputFailures=beginInputFailures+1
+beginTapCount=beginTapCount+1
+if beginTapCount>=3 then beginTapReadyAt=os.clock()+math.max(1.25,math.min(frameTime*3,3.5))end
+else err=why end
 nextClick=os.clock()+math.max(0.75,math.min(frameTime*1.25,1.5))
 end
 if startedDig()then break end
 task.wait(0.05)
-until os.clock()>=deadline
+until os.clock()>=deadline and (beginTapCount<3 or os.clock()>=beginTapReadyAt)
 local started=startedDig()
 if started then
-ownDig=true;beginFailures=0;beginInputFailures=0;syncAttempts=0;lastDigAction=os.clock();nextAction=os.clock()+0.05;say("DIGGING")
+ownDig=true;beginFailures=0;beginInputFailures=0;beginTapCount,beginTapReadyAt=0,0;syncAttempts=0;lastDigAction=os.clock();nextAction=os.clock()+0.05;say("DIGGING")
 else
 ownDig=false;lastDigAction=0
 local inputResult="Native input sent; dig not confirmed"
@@ -7953,8 +7961,7 @@ beginInputFailures=beginInputFailures+1
 inputResult="No mouse input observed by Roblox; dig not confirmed"
 end
 end
-if ok then beginFailures=beginFailures+1 end
-nextWalkRecovery=0
+if beginTapCount>=3 then beginFailures=beginFailures+1;nextWalkRecovery=0 end
 nextAction=os.clock()+0.25
 say(ok and("DIG RETRY "..beginFailures)or("CLICK FAILED: "..tostring(err)))
 if beginFailures==1 or beginFailures%3==0 then
@@ -12013,7 +12020,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.156",
+Version="11.9.157",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12552,7 +12559,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.156",
+Version="11.9.157",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13736,7 +13743,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.156] Ready"
+"[AGONY HUB DEV V11.9.157] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13758,5 +13765,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.156 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.157 STARTUP ERROR]",err)
 end
