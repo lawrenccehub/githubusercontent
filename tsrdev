@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.170",
+"11.9.172",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -4980,11 +4980,12 @@ uiDesign.bindScrollCanvas(petList,petLayout,10)
 local selectedRow=card(tradePage,"Selected Pets: 0")
 local clearSelected=rightButton(selectedRow,"CLEAR")
 local autoTradeRow=card(tradePage,"Auto Trade")
-local itemTrade={enabled=false,amount=1,desired=0,before=0,blocked=false,waitUntil=0,id="PirateVaultKey",names={PirateVaultKey="Pirate Vault Key",TotemOfLuck="Totem of Luck",TotemOfClicks="Totem of Clicks",TotemOfHatchSpeed="Totem of Hatch Speed",TotemOfSecretLuck="Totem of Secret Luck",RainDial="Rain Dial",AcidDial="Acid Dial"}}
+local itemTrade={enabled=false,amount=1,desired=0,before=0,blocked=false,waitUntil=0,id="PirateVaultKey",names={PirateVaultKey="Pirate Vault Key"}}
 itemTrade.row=card(tradePage,"Auto Trade Item")
 itemTrade.item=rightButton(card(tradePage,"Trade Item"),"Pirate Vault Key")
 itemTrade.item.TextTruncate=Enum.TextTruncate.AtEnd
-itemTrade.amountButton=rightButton(card(tradePage,"Trade Amount"),"1")
+itemTrade.amountButton=rounded(ui("TextBox",card(tradePage,"Trade Amount"),{Size=UDim2.fromOffset(150,30),Position=UDim2.new(1,-161,0.5,-15),BackgroundColor3=C.selected,BorderSizePixel=0,TextColor3=C.white,Text="1",PlaceholderText="1-40",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=12}),8)
+uiDesign.stroke(itemTrade.amountButton,C.red,0.55)
 local tradeState=label(tradePage,"Select rarity and recipient to start auto trade",UDim2.new(1,-10,0,30),nil,10)
 tradeState.TextColor3=C.muted
 tradeState.TextWrapped=true
@@ -5018,7 +5019,7 @@ local detail=label(section,description,UDim2.new(1,-14,0,17),UDim2.fromOffset(7,
 detail.TextColor3=C.muted
 end
 itemTrade.header(-70,"PET TRADING","Choose rarities and minimum amounts.")
-itemTrade.header(-30,"ITEM TRADING","Choose an item and the amount to offer.")
+itemTrade.header(-30,"ITEM TRADING","Pirate Vault Key only. Trade Amount is a maximum.")
 ui("Frame",tradePage,{Size=UDim2.new(1,-5,0,12),BackgroundTransparency=1,LayoutOrder=9998})
 tradeState.Size=UDim2.new(1,-6,0,35)
 tradeState.Visible=false
@@ -5186,18 +5187,22 @@ itemTrade.desired,itemTrade.before,itemTrade.waitUntil=0,0,0
 if configStateChanged then pcall(configStateChanged)end
 return true
 end
-dropdown(itemTrade.item,{{label="Pirate Vault Key",value="PirateVaultKey"},{label="Totem of Luck",value="TotemOfLuck"},{label="Totem of Clicks",value="TotemOfClicks"},{label="Totem of Hatch Speed",value="TotemOfHatchSpeed"},{label="Totem of Secret Luck",value="TotemOfSecretLuck"},{label="Rain Dial",value="RainDial"},{label="Acid Dial",value="AcidDial"}},function(value)
-if itemTrade.enabled then tradeStatus("Turn OFF Auto Trade Item before changing items",C.red);return end
-itemTrade.setItem(value)
-end)
+itemTrade.item.Active=false
+itemTrade.item.AutoButtonColor=false
 function itemTrade.setAmount(value)
 value=tonumber(value)
-if sessionArmed or incomingActive or incomingPending~=nil or not table.find({1,5,10,25},value)then return end
+if sessionArmed or incomingActive or incomingPending~=nil or not value or value~=value or value<1 or value>40 or value~=math.floor(value)then return false end
 itemTrade.amount=value
 itemTrade.amountButton.Text=tostring(value)
 if configStateChanged then pcall(configStateChanged)end
+return true
 end
-dropdown(itemTrade.amountButton,{{label="1",value=1},{label="5",value=5},{label="10",value=10},{label="25",value=25}},itemTrade.setAmount)
+on(itemTrade.amountButton.FocusLost,function()
+if not itemTrade.setAmount(itemTrade.amountButton.Text)then itemTrade.amountButton.Text=tostring(itemTrade.amount)end
+end)
+function itemTrade.quantity(owned,limit)
+return math.max(0,math.min(math.floor(tonumber(owned)or 0),math.floor(tonumber(limit)or 1)))
+end
 local function ownedPets()
 local data=tradeData()
 local pets=data and data.Pets
@@ -5747,7 +5752,7 @@ if type(data)~="table"or type(data.Refs)~="table"or tonumber(data.Tokens or 0)~=
 if data.PetIds~=nil and(type(data.PetIds)~="table"or next(data.PetIds)~=nil)then return false end
 local count=0
 for _,ref in pairs(data.Refs)do
-if type(ref)~="table"or ref.TypeName~="Item"or ref.Uid~=itemTrade.id or tonumber(ref.Amount)~=itemTrade.desired then return false end
+if type(ref)~="table"or ref.TypeName~="Item"or ref.Key~=itemTrade.id or tonumber(ref.Amount)~=itemTrade.desired then return false end
 count+=1
 end
 return count==1 and itemTrade.desired>0
@@ -6089,7 +6094,10 @@ stopTrade("Unexpected trade partner; Auto Trade stopped",true)
 end
 elseif kind=="OfferRejected"then
 if sessionActive and tonumber(data.UserId)==player.UserId then
-if itemTrade.enabled then itemTrade.blocked=true end
+if itemTrade.enabled then
+itemTrade.blocked=true
+consoleWarn("[AGONY ITEM TRADE]","Key offer rejected; amount:",itemTrade.desired,"Reason:",tostring(data.Reason or data.Error or data.Message or "Unknown"),"Item offer rejected using Key format")
+end
 stopTrade(itemTrade.enabled and"Item offer rejected by game server"or"Pet offer rejected by game server",true)
 end
 elseif kind=="Offer"then
@@ -6117,7 +6125,7 @@ return
 end
 lastRevision=tonumber(data.Revision)or lastRevision
 receivedOffer=true
-tradeStatus("Exact pet offer verified; awaiting Ready",C.green)
+tradeStatus(itemTrade.enabled and "Exact key offer verified; awaiting Ready"or"Exact pet offer verified; awaiting Ready",C.green)
 end
 elseif kind=="Lock"then
 if sessionActive and tonumber(data.UserId)==player.UserId then
@@ -6303,8 +6311,8 @@ if amount<=itemTrade.before-itemTrade.desired then itemTrade.waitUntil=0;itemTra
 elseif os.clock()>=itemTrade.waitUntil then itemTrade.blocked=true;return{},"Item inventory not synchronized; check Trade History"
 else return{},"Waiting for confirmed item inventory change"end
 end
-if amount<itemTrade.amount then return{},"Waiting for "..itemTrade.amount.."x "..itemTrade.names[itemTrade.id]end
-return {itemTrade.id},itemTrade.names[itemTrade.id].." ready"
+if amount<1 then return{},"Waiting for Pirate Vault Key"end
+return {itemTrade.id},tostring(itemTrade.quantity(amount,itemTrade.amount)).."x Pirate Vault Key ready"
 end
 local pets,data=ownedPets()
 if not pets then
@@ -6417,7 +6425,7 @@ local function sendSelectedOffer(ids,revision)
 local refs={}
 if itemTrade.enabled then
 if #ids~=1 or ids[1]~=itemTrade.id or itemTrade.desired<1 then return false end
-refs[1]={TypeName="Item",Uid=itemTrade.id,Amount=itemTrade.desired}
+refs[1]={TypeName="Item",Key=itemTrade.id,Amount=itemTrade.desired}
 else
 for _,id in ipairs(ids)do
 table.insert(refs,{TypeName="Pet",Uid=id,Amount=1})
@@ -6507,7 +6515,7 @@ return
 end
 if sendSelectedOffer(ids,1)then
 sentOffer=true
-tradeStatus("Pet offer sent; awaiting server verification",C.muted)
+tradeStatus(itemTrade.enabled and "Key offer sent; awaiting server verification"or"Pet offer sent; awaiting server verification",C.muted)
 else
 if itemTrade.enabled then itemTrade.blocked=true end
 stopTrade("Could not send offer",true)
@@ -6652,7 +6660,7 @@ currentTarget=selectedUserId
 desiredIds=ids
 if itemTrade.enabled then
 itemTrade.before=itemTrade.count()or 0
-itemTrade.desired=itemTrade.amount
+itemTrade.desired=itemTrade.quantity(itemTrade.before,itemTrade.amount)
 end
 local offeredRarities={}
 local owned=ownedPets()
@@ -6669,7 +6677,7 @@ pcall(settingsUI.nativeAutoStop,true)
 end
 local now=os.clock()
 for _,id in ipairs(ids)do attemptedIds[id]=now+5 end
-tradeStatus("Detected "..#ids.." "..rarityKey.."; trading, hatch paused",C.green)
+tradeStatus(itemTrade.enabled and("Offering up to "..itemTrade.desired.."x Pirate Vault Key; hatch paused")or("Detected "..#ids.." "..rarityKey.."; trading, hatch paused"),C.green)
 local jobOk,jobErr=pcall(runAutoTrade,generation,joinExisting)
 tradePaused=false
 if not jobOk then
@@ -6775,7 +6783,7 @@ itemTrade.toggle(false)
 autoToggle(false)
 autoAcceptToggle(false)
 itemTrade.setItem(type(data.ItemTradeId)=="string"and itemTrade.names[data.ItemTradeId]and data.ItemTradeId or"PirateVaultKey")
-itemTrade.setAmount(table.find({1,5,10,25},tonumber(data.ItemTradeAmount))and tonumber(data.ItemTradeAmount)or 1)
+if not itemTrade.setAmount(data.ItemTradeAmount)then itemTrade.setAmount(1)end
 setTradeRarity(type(data.Rarity)=="string"and data.Rarity or"Secret")
 local amounts=type(data.Thresholds)=="table"and data.Thresholds or{}
 setThreshold("Mythic",amounts.Mythic or 50)
@@ -7234,12 +7242,15 @@ settingsUI.normalizeTreasureQuantity=function(value)
 local count=tonumber(value)
 return count==1 and 1 or(count==10 and 10 or 25)
 end
-settingsUI.selectTreasureAmount=function(value,owned)
+settingsUI.selectTreasureAmount=function(value,owned,supported)
 local limit=settingsUI.normalizeTreasureQuantity(value)
 local available=math.max(0,math.floor(tonumber(owned)or 0))
-if limit>=25 and available>=25 then return 25 end
-if limit>=10 and available>=10 then return 10 end
-return available>=1 and 1 or 0
+local selected=0
+for _,raw in ipairs(type(supported)=="table"and supported or{1})do
+local count=tonumber(raw)
+if (count==1 or count==10 or count==25)and count<=limit and count<=available and count>selected then selected=count end
+end
+return selected
 end
 settingsUI.setTreasureQuantity=function(value)
 local count=settingsUI.normalizeTreasureQuantity(value)
@@ -8310,7 +8321,11 @@ if now>=nextMap then
 if not acquire(world)then say("WAITING FOR MOVEMENT");return 0.3 end
 if not hatchSettled(now)then say("FINISHING HATCH");return 0.3 end
 local batch=type(cfg.MapAmounts)=="table"
-local amount=batch and settingsUI.selectTreasureAmount(settingsUI.treasureQuantityPreference,maps)or 1
+local amount=settingsUI.selectTreasureAmount(settingsUI.treasureQuantityPreference,maps,cfg.MapAmounts)
+if not batch and not watch.legacyBatchWarned then
+watch.legacyBatchWarned=true
+consoleWarn("[AGONY TREASURE]","Legacy server config: only 1x maps supported. Rejoin an updated server for 10x/25x.")
+end
 if amount<1 then return 0.5 end
 local remote=batch and getRemote({"RemoteServices","TreasureHuntService","RF","UseMap"},"RemoteFunction")or nil
 if batch and not remote then say("WAITING FOR MAP REMOTE");nextMap=now+3;return 0.5 end
@@ -8320,6 +8335,9 @@ say("READING "..amount.." MAPS ("..maps.." LEFT)")
 watch.mapCallAt=now
 local request={}
 watch.mapCall=request
+watch.expectedBatch=amount
+watch.batchRequestedAt=now
+watch.batchReportKey=nil
 request.thread=task.spawn(function()
 local ok,result
 if batch then
@@ -8332,6 +8350,7 @@ watch.mapCall=nil
 local accepted=ok and(not batch or(type(result)=="table"and not result.Error))
 watch.mapDone=accepted
 if not accepted then
+watch.expectedBatch=nil
 nextMap=os.clock()+3
 mapPendingUntil=nextMap
 consoleWarn("[AGONY TREASURE]","Map request failed:",not ok and tostring(result)or(type(result)=="table"and tostring(result.Error)or"NO RESPONSE"))
@@ -8351,6 +8370,21 @@ if blocked()then release(true);return 0.3 end
 local spot=cfg.SpotOf(state)
 if not spot then say("WAITING FOR SPOT");return 0.5 end
 local key=mapKey(state)
+if watch.batchReportKey~=key and (not watch.batchRequestedAt or now-watch.batchRequestedAt>=1)then
+local actual=tonumber(state.Count)or 1
+if type(cfg.CountOf)=="function"then
+local ok,count=pcall(cfg.CountOf,state)
+if ok and type(count)=="number"then actual=count end
+end
+local expected=watch.expectedBatch
+if expected and actual~=expected then
+consoleWarn("[AGONY TREASURE]","Requested",expected,"maps; server active count:",actual,". Existing map will be completed; no discard or duplicate request.")
+else
+consoleWarn("[AGONY TREASURE]","Server active map count:",actual,"Selected:",settingsUI.treasureQuantityPreference)
+end
+watch.batchReportKey=key
+watch.expectedBatch=nil
+end
 if digMap~=key then
 resetRound(key)
 end
@@ -12778,7 +12812,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.170",
+Version="11.9.172",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -13321,7 +13355,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.170",
+Version="11.9.172",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -14508,7 +14542,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.170] Ready"
+"[AGONY HUB DEV V11.9.172] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -14530,5 +14564,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.170 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.172 STARTUP ERROR]",err)
 end
