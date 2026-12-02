@@ -5003,12 +5003,15 @@ refreshPetsButton.Parent,petList,selectedRow
 })do
 oldControl.Visible=false
 end
-autoTradeRow.LayoutOrder=-70
-petSelectRow.LayoutOrder=-69
-chooseUser.Parent.LayoutOrder=-65
-acceptRow.LayoutOrder=-64
-bagRow.LayoutOrder=-63
-tradeState.LayoutOrder=-64
+chooseUser.Parent.LayoutOrder=-70
+autoTradeRow.LayoutOrder=-69
+acceptRow.LayoutOrder=-68
+itemTrade.row.LayoutOrder=-67
+itemTrade.item.Parent.LayoutOrder=-66
+itemTrade.amountButton.Parent.LayoutOrder=-65
+petSelectRow.LayoutOrder=-64
+tradeState.LayoutOrder=-63
+bagRow.LayoutOrder=9999
 tradeState.Size=UDim2.new(1,-6,0,35)
 tradeState.Visible=false
 petSelectRow.Visible=false
@@ -8167,7 +8170,15 @@ local root,hum=currentRoot(),currentHum()
 if not root or not hum or hum.Health<=0 then release(true);say("WAITING FOR CHARACTER");return 0.5 end
 local increased=lastFound~=nil and found>lastFound
 lastFound=found
-if (increased and(ownedMovement or ownDig))or(ownDig and not hasMap and not digging)then
+if increased and(ownedMovement or ownDig or chestAt)then
+ownDig=false
+chestAt=nil
+chestSeen=false
+pendingChestPoint,pendingChestAt=nil,0
+finish(now,state)
+return 0.05
+end
+if ownDig and not hasMap and not digging then
 chestAt=chestAt or now
 ownDig=false
 end
