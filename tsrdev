@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.166",
+"11.9.167",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -7074,9 +7074,9 @@ setupAutoShrine()
 do
 (function()
 local row=card(pages.Event,"Auto Treasure")
-row.LayoutOrder=8
+row.LayoutOrder=7
 settingsUI.treasureQuantityButton=rightButton(card(pages.Event,"Treasure Quantity"),"25x Maps")
-settingsUI.treasureQuantityButton.Parent.LayoutOrder=7
+settingsUI.treasureQuantityButton.Parent.LayoutOrder=8
 settingsUI.normalizeTreasureQuantity=function(value)
 local count=tonumber(value)
 return count==1 and 1 or(count==10 and 10 or 25)
@@ -7512,6 +7512,12 @@ end)
 return record.value,record.status
 end
 local function release(cancel)
+if watch.approach then
+local root,hum=currentRoot(),currentHum()
+if ownedMovement and root and hum then pcall(hum.MoveTo,hum,root.Position)end
+watch.approach=nil
+watch.approachedKey=nil
+end
 if cancel and ownDig and controller then
 local gui=pg:FindFirstChild("TreasureDig")
 if gui and gui.Enabled then pcall(controller.Cancel,controller)end
@@ -7533,6 +7539,7 @@ walkWarningPending,nextWarningScan=false,0
 beginInputFailures=0
 watch.syncRetryAt=0
 watch.landingKey,watch.landingAt,watch.landingStreamAt=nil,0,0
+watch.approach,watch.approachedKey,watch.approachDirection,watch.approachRejected=nil,nil,1,{}
 watch.mobileStartAt,watch.forceLanding=0,false
 watch.roundAt,watch.roundGui,watch.roundCenter,watch.roundWidth,watch.roundLives=0,nil,nil,nil,nil
 ownDig=false
@@ -7624,6 +7631,154 @@ end
 local function mapKey(state)
 if not cfg.HasMap(state)then return nil end
 return tostring(state.Island)..":"..tostring(state.Variant)..":"..tostring(state.X)..":"..tostring(state.Y)..":"..tostring(state.Z)..":"..tostring(state.Count or 1)
+end
+local function planApproach(root,hum,spot)
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances=player.Character and{player.Character}or{}
+params.IgnoreWater=false
+params.RespectCanCollide=true
+local clearance=math.max(2,hum.HipHeight+root.Size.Y/2)
+local function groundAt(point)
+local hit=workspace:Raycast(Vector3.new(point.X,spot.Y+5,point.Z),Vector3.new(0,-11,0),params)
+if not hit or hit.Normal.Y<0.6 or hit.Material==Enum.Material.Water or(cfg.IsSea and cfg.IsSea(hit))then return nil end
+return hit.Position
+end
+local center=groundAt(spot)
+if not center or math.abs(center.Y-spot.Y)>2.5 or not cfg.InRange(spot,center+Vector3.new(0,clearance,0))then return nil end
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances=params.FilterDescendantsInstances
+overlap.RespectCanCollide=false
+local ok,parts=pcall(workspace.GetPartBoundsInBox,workspace,CFrame.new(spot),Vector3.new(64,30,64),overlap)
+if not ok then return nil end
+local portals={}
+for _,part in ipairs(parts)do
+local node=part
+while node and node~=workspace do
+local name=node.Name:lower()
+if name:find("portal",1,true)or name:find("teleport",1,true)then portals[#portals+1]=part;break end
+node=node.Parent
+end
+end
+local function safePoint(floor)
+local point=floor+Vector3.new(0,clearance,0)
+for _,part in ipairs(portals)do
+if part.Parent then
+local p=part.CFrame:PointToObjectSpace(point)
+local half=part.Size*0.5
+if math.abs(p.X)<=half.X+3 and math.abs(p.Y)<=half.Y+5 and math.abs(p.Z)<=half.Z+3 then return false end
+end
+end
+return not workspace:Raycast(floor+Vector3.new(0,0.15,0),Vector3.new(0,clearance+root.Size.Y/2+2,0),params)
+end
+if not safePoint(center)then return nil end
+local rejected=watch.approachRejected or{}
+watch.approachRejected=rejected
+for offset=0,15 do
+local direction=((watch.approachDirection or 1)+offset-1)%16+1
+if not rejected[direction]or os.clock()>=rejected[direction]then
+local angle=(direction-1)*math.pi/8
+local flat=Vector3.new(math.cos(angle),0,math.sin(angle))
+for _,distance in ipairs({18,24,12,math.max(9.5,(tonumber(cfg.DigRadius)or 7)+2)})do
+local previous=center
+local safe=true
+local steps=math.ceil(distance/1.5)
+for i=1,steps do
+local floor=groundAt(center+flat*(distance*i/steps))
+if not floor or math.abs(floor.Y-previous.Y)>1.4 or not safePoint(floor)then safe=false;break end
+local delta=floor-previous
+if workspace:Raycast(previous+Vector3.new(0,1.1,0),delta,params)or workspace:Raycast(previous+Vector3.new(0,clearance,0),delta,params)then safe=false;break end
+previous=floor
+end
+if safe then
+local landing=previous+Vector3.new(0,clearance+1.25,0)
+if not cfg.InRange(spot,landing)then
+watch.approachDirection=direction%16+1
+return {direction=direction,ground=previous,landing=landing,target=center+Vector3.new(0,clearance,0)}
+end
+end
+end
+end
+end
+return nil
+end
+local function advanceApproach(root,hum,spot,key,now)
+local function reject(plan,reason)
+if root==currentRoot()and hum==currentHum()then hum:MoveTo(root.Position)end
+if plan then watch.approachRejected[plan.direction]=os.clock()+20 end
+watch.approach=nil
+watch.approachedKey=nil
+nextTravel=os.clock()+1.25
+consoleWarn("[AGONY TREASURE]","Approach retry:",reason)
+return false
+end
+local function active()
+if blocked()or not ownedMovement or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 then return false end
+local gui=pg:FindFirstChild("TreasureDig")
+if(gui and gui.Enabled)or player:GetAttribute("DiggingActive")==true then return false end
+local ok,replica=pcall(dc.GetReplica,dc)
+return ok and replica and replica.Data and mapKey(replica.Data.TreasureHunt)==key
+end
+if not active()then return false end
+if mobilePause()then
+if watch.approach then return reject(watch.approach,"input paused")end
+return false
+end
+local plan=watch.approach
+if plan and plan.root~=root then return reject(plan,"character changed")end
+if not plan then
+if now<nextTravel then return false end
+if now-(watch.landingStreamAt or 0)>3 or watch.landingStreamAt==0 then
+watch.landingStreamAt=now
+streamAt(spot)
+end
+plan=planApproach(root,hum,spot)
+if not plan then say("WAITING FOR SAFE LANDING");nextTravel=now+1.5;return false end
+if not moveDirect(root,CFrame.new(plan.landing))then return false end
+plan.root,plan.at,plan.phase=root,os.clock(),"landing"
+watch.approach=plan
+say("LANDING NEAR TREASURE")
+return false
+end
+local function horizontal(a,b)
+return Vector3.new(a.X-b.X,0,a.Z-b.Z).Magnitude
+end
+if plan.phase=="landing"then
+if horizontal(root.Position,plan.landing)>5 or root.Position.Y<plan.ground.Y-0.5 then return reject(plan,"landing displaced")end
+if now-plan.at>math.max(5,math.min(frameTime*8,10))then return reject(plan,"ground not confirmed")end
+if now-plan.at<0.35 or hum.FloorMaterial==Enum.Material.Air then return false end
+plan.phase,plan.walkAt,plan.from,plan.world="walking",now,root.Position,player:GetAttribute("World")
+local ok,replica=pcall(dc.GetReplica,dc)
+plan.replicaWorld=ok and replica and replica.Data and replica.Data.Progression and replica.Data.Progression.World
+plan.limit=now+math.clamp(horizontal(root.Position,plan.target)/math.max(hum.WalkSpeed,1)*3+2,3,12)
+plan.lastMove=now
+hum:MoveTo(plan.target)
+say("WALKING TO TREASURE")
+return false
+end
+local world=player:GetAttribute("World")
+local ok,replica=pcall(dc.GetReplica,dc)
+local rw=ok and replica and replica.Data and replica.Data.Progression and replica.Data.Progression.World
+if(plan.world and world and plan.world~=world)or(plan.replicaWorld and rw and plan.replicaWorld~=rw)then return reject(plan,"portal/world changed")end
+local path=Vector3.new(plan.target.X-plan.from.X,0,plan.target.Z-plan.from.Z)
+local relative=Vector3.new(root.Position.X-plan.from.X,0,root.Position.Z-plan.from.Z)
+local progress=path.Magnitude>0.01 and math.clamp(relative:Dot(path)/path:Dot(path),0,1)or 0
+if(relative-path*progress).Magnitude>5 or root.Position.Y<spot.Y-5 then return reject(plan,"walk displaced")end
+if horizontal(root.Position,plan.target)<=1.5 and cfg.InRange(spot,root.Position)and hum.FloorMaterial~=Enum.Material.Air then
+hum:MoveTo(root.Position)
+watch.approach=nil
+watch.approachedKey=key
+watch.forceLanding=false
+watch.landingStreamAt=0
+spotSince=0
+nextAction=os.clock()+0.25
+return true
+end
+if now>=plan.limit then return reject(plan,"walk timed out")end
+if now-plan.lastMove>=0.6 then hum:MoveTo(plan.target);plan.lastMove=now end
+say("WALKING TO TREASURE")
+return false
 end
 local function walkRecovery(root,hum,spot,key)
 local function active()
@@ -7812,6 +7967,12 @@ say("CHECKING MAPS")
 end
 local function tick()
 if blocked()then
+if watch.approach then
+local root,hum=currentRoot(),currentHum()
+if ownedMovement and root and hum then hum:MoveTo(root.Position)end
+watch.approach=nil
+watch.approachedKey=nil
+end
 release(true)
 if enabled then
 if bossFighting or(flags.boss and bossPresent)then say("PAUSED - BOSS")
@@ -8035,33 +8196,19 @@ watch.mobileStartAt=now
 watch.forceLanding=true
 end
 end
-local landing,minimumY
-if not digging then landing,minimumY=treasureLanding(root,hum,spot)end
+local minimumY
+if not digging then local _,groundY=treasureLanding(root,hum,spot);minimumY=groundY end
 local belowGround=root.Position.Y<spot.Y-0.75 or(minimumY and root.Position.Y<minimumY-0.75)
-if not digging and watch.landingKey==key and now-watch.landingAt<math.max(0.55,math.min(frameTime*3,1.8))then
-say("WAITING FOR LANDING");return 0.1
-end
-if not inRange or(not digging and(belowGround or watch.forceLanding))then
-spotSince=0
-if digging then pcall(controller.Cancel,controller);ownDig=false;nextTravel=0;nextAction=0;return 0.1 end
-say("GOING TO TREASURE")
-if now>=nextTravel then
-if mobile and mobilePause()then return 0.2 end
-if not minimumY and watch.landingStreamAt==0 then
-watch.landingStreamAt=now
-streamAt(landing)
-nextTravel=now+1.25
-return 0.25
-end
-if moveDirect(root,CFrame.new(landing))then
-watch.landingKey,watch.landingAt=key,os.clock()
-watch.landingStreamAt=0
+if digging then
+watch.approach=nil
+watch.approachedKey=key
 watch.forceLanding=false
-nextAction=watch.landingAt+0.55
-nextTravel=watch.landingAt+1.5
-end
-end
-return 0.3
+if not inRange then pcall(controller.Cancel,controller);ownDig=false;nextTravel=0;nextAction=0;watch.approachedKey=nil;return 0.1 end
+elseif watch.approach or watch.approachedKey~=key or not inRange or belowGround or watch.forceLanding then
+spotSince=0
+if not watch.approach and (not inRange or belowGround or watch.forceLanding)then watch.approachedKey=nil end
+advanceApproach(root,hum,spot,key,now)
+return 0.15
 end
 if spotSince==0 then spotSince=now end
 if now<nextAction and not digging then return 0.03 end
@@ -12449,7 +12596,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.166",
+Version="11.9.167",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -12991,7 +13138,7 @@ local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 return{
-Version="11.9.166",
+Version="11.9.167",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -14177,7 +14324,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.166] Ready"
+"[AGONY HUB DEV V11.9.167] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -14199,5 +14346,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.166 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.167 STARTUP ERROR]",err)
 end
