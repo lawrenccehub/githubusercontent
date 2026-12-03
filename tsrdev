@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.181",
+"11.9.182",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -9357,22 +9357,80 @@ return nil
 end
 if name=="Thanksgiving Egg"then
 local r,h=currentRoot(),currentHum()
+if not r or not h then return nil end
+local folder=workspace:FindFirstChild("Eggs")
+local model=folder and folder:FindFirstChild(name)
+if not model or not model:IsA("Model")then
+local now=os.clock()
+if now-(settingsUI.eventStandStreamAt or -math.huge)>3 then
+settingsUI.eventStandStreamAt=now
+task.spawn(function()pcall(function()player:RequestStreamAroundAsync(cf.Position,3)end)end)
+end
+return nil
+end
 local forward=Vector3.new(cf.LookVector.X,0,cf.LookVector.Z)
 if forward.Magnitude<0.1 then forward=Vector3.new(0,0,-1)end
 forward=forward.Unit
 local right=Vector3.new(-forward.Z,0,forward.X)
-local pos=cf.Position+right*8-forward*3
-local clearance=r and h and math.max(2,h.HipHeight+r.Size.Y/2+0.35)or 3.35
+local part=model:FindFirstChild("Egg")
+if part and part:IsA("Model")then part=part.PrimaryPart or part:FindFirstChildWhichIsA("BasePart",true)end
+if not part or not part:IsA("BasePart")then part=model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart",true)end
+local center=part and part.Position or cf.Position
+local ok,actual=pcall(function()return require(RS.Modules.Client.Pets.EggIdleAnimation).GetPosition(model)end)
+if ok and typeof(actual)=="Vector3"then center=actual end
+local clearance=math.max(2,h.HipHeight+r.Size.Y/2)
+local radius=math.max(1.5,r.Size.X/2+0.65,r.Size.Z/2+0.65)
+local height=math.max(5,clearance+r.Size.Y/2+2)
 local params=RaycastParams.new()
 params.FilterType=Enum.RaycastFilterType.Exclude
-params.FilterDescendantsInstances=player.Character and{player.Character}or{}
+params.FilterDescendantsInstances=player.Character and{player.Character,model}or{model}
 params.RespectCanCollide=true
 params.IgnoreWater=true
-local hit=workspace:Raycast(pos+Vector3.new(0,14,0),Vector3.new(0,-24,0),params)
-local y=cf.Position.Y+5
-if hit and hit.Normal.Y>0.6 then y=hit.Position.Y+clearance end
-local landing=Vector3.new(pos.X,y,pos.Z)
-return CFrame.lookAt(landing,Vector3.new(cf.Position.X,y,cf.Position.Z))
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances=player.Character and{player.Character}or{}
+overlap.RespectCanCollide=false
+local function groundAt(pos)
+local hit=workspace:Raycast(Vector3.new(pos.X,cf.Position.Y+14,pos.Z),Vector3.new(0,-30,0),params)
+if not hit or hit.Normal.Y<0.65 or hit.Material==Enum.Material.Water then return nil end
+return hit.Position
+end
+local function safeAt(pos)
+local floor=groundAt(pos)
+if not floor then return nil end
+for _,offset in ipairs({right*radius,-right*radius,forward*radius,-forward*radius})do
+local edge=groundAt(floor+offset)
+if not edge or math.abs(edge.Y-floor.Y)>1 then return nil end
+end
+local boxCenter=floor+Vector3.new(0,height/2+0.3,0)
+local success,parts=pcall(workspace.GetPartBoundsInBox,workspace,CFrame.new(boxCenter),Vector3.new(radius*2,height,radius*2),overlap)
+if not success then return nil end
+for _,obstacle in ipairs(parts)do
+if obstacle.CanCollide or(obstacle:IsDescendantOf(model)and obstacle.Transparency<0.95)then return nil end
+end
+local landing=floor+Vector3.new(0,clearance+0.12,0)
+local face=Vector3.new(center.X,landing.Y,center.Z)
+if (face-landing).Magnitude<0.1 then return nil end
+return CFrame.lookAt(landing,face)
+end
+local cached=settingsUI.eventSideStand
+if cached and settingsUI.eventSideModel==model and os.clock()-(settingsUI.eventSideCheckedAt or 0)<3 then return cached end
+local preferred,fallback
+for _,direction in ipairs({right,-right,(right-forward*0.55).Unit,(-right-forward*0.55).Unit,(right+forward*0.55).Unit,(-right+forward*0.55).Unit})do
+for _,distance in ipairs({9,9.5,10.5,12,14,16})do
+local stand=safeAt(center+direction*distance)
+if stand then
+if (stand.Position-center).Magnitude<10 then preferred=stand;break end
+if not fallback or (stand.Position-center).Magnitude<(fallback.Position-center).Magnitude then fallback=stand end
+end
+end
+if preferred then break end
+end
+local result=preferred or fallback
+settingsUI.eventSideStand=result
+settingsUI.eventSideModel=model
+settingsUI.eventSideCheckedAt=os.clock()
+return result
 end
 if name=="Wild West"or name=="Pirate"then return cf end
 local forward=Vector3.new(
@@ -9856,8 +9914,8 @@ end
 local displacement=root.Position-stand.Position
 local horizontal=Vector3.new(displacement.X,0,displacement.Z).Magnitude
 local limit=native==target and(target=="Wild West"and 12 or 18)or(target=="Wild West"and 8 or 9)
-if target=="Thanksgiving Egg"then limit=5 end
-local far=horizontal>limit or math.abs(displacement.Y)>(target=="Thanksgiving Egg"and 4 or 14)
+if target=="Thanksgiving Egg"then limit=1.75 end
+local far=horizontal>limit or math.abs(displacement.Y)>(target=="Thanksgiving Egg"and 2.5 or 14)
 if far and now>=returnSettleUntil and now-lastReturnAt>=4 then
 if not active()or settingsUI.islandBuyPriority()or busyMovement or hatchTradePaused()or(flags.boss and bossPresent)then return 0.5 end
 if native==target and settingsUI.nativeAutoBusy()and horizontal<35 and math.abs(displacement.Y)<35 then
@@ -13103,7 +13161,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.181",
+Version="11.9.182",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -13647,7 +13705,7 @@ if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
 local eventEgg=packed[9]=="Thanksgiving Egg"or packed[9]=="Thanksgiving"
 return{
-Version="11.9.181",
+Version="11.9.182",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -14834,7 +14892,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.181] Ready"
+"[AGONY HUB DEV V11.9.182] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -14856,5 +14914,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.181 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.182 STARTUP ERROR]",err)
 end
