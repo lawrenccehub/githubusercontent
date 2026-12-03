@@ -487,7 +487,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.178",
+"11.9.180",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -1235,8 +1235,8 @@ eventHeader(40,"AUTO DELETE","Filter unwanted pets by rarity and mutation.")
 eventHeader(80,"TREASURE HUNT","Automatically dig and collect treasure rewards.")
 end
 settingsUI.refreshEventHatch=function()
-settingsUI.eventHatchButton.Text=eggMode=="Egg"and eggSelected=="Thanksgiving"and"ON"or"OFF"
-settingsUI.eventHatchButton.BackgroundColor3=eggMode=="Egg"and eggSelected=="Thanksgiving"and C.selected or C.deep
+settingsUI.eventHatchButton.Text=eggMode=="Egg"and eggSelected=="Thanksgiving Egg"and"ON"or"OFF"
+settingsUI.eventHatchButton.BackgroundColor3=eggMode=="Egg"and eggSelected=="Thanksgiving Egg"and C.selected or C.deep
 end
 local islandSelect=rightButton(
 card(pages.Island,"Select Island"),
@@ -9324,7 +9324,7 @@ local raw={
 {"Royal",2503.81787,1951.04431,6852.85791,0.929622948,0,0.368512124,0,1,0,-0.368512124,0,0.929622948},
 {"Wild West",3489.33496,2584.98877,7067.67529,-0.723264933,0,-0.690570593,0,1,0,0.690570593,0,-0.723264933},
 {"Pirate",4360.36475,3319.50977,6906.94238,-0.54297924,8.94069672e-08,0.839746475,-8.94069672e-08,1.00000012,-2.38418579e-07,-0.839746475,-0,-0.542979002},
-{"Thanksgiving",4388.27051,3301.27881,7045.90967,0.961009264,-1.1920929e-07,-0.27651608,-1.1920929e-07,1,-8.34465027e-07,0.27651608,8.34465027e-07,0.961009264}
+{"Thanksgiving Egg",-48.1606674,-509.102295,-1952.00671,-0.530507445,-4.86373901e-05,0.847680271,-8.61287117e-05,1,3.4570694e-06,-0.847680271,-7.11679459e-05,-0.530507445}
 }
 local eggs={}
 for _,e in ipairs(raw)do
@@ -9355,13 +9355,7 @@ local cf=eggs[name]
 if not cf then
 return nil
 end
-if name=="Wild West"or name=="Pirate"then return cf end
-if name=="Thanksgiving"then
-local direction=Vector3.new(cf.LookVector.X,0,cf.LookVector.Z)
-if direction.Magnitude<0.1 then direction=Vector3.new(0,0,-1)end
-local pos=cf.Position-direction.Unit*7
-return CFrame.lookAt(pos,pos+direction.Unit)
-end
+if name=="Wild West"or name=="Pirate"or name=="Thanksgiving Egg"then return cf end
 local forward=Vector3.new(
 cf.LookVector.X,
 0,
@@ -9646,7 +9640,7 @@ end)
 return ok
 end
 function settingsUI.selectedHatchQuantity(egg)
-local count=egg=="Thanksgiving"and settingsUI.eventQuantityPreference or settingsUI.hatchQuantityPreference
+local count=egg=="Thanksgiving Egg"and settingsUI.eventQuantityPreference or settingsUI.hatchQuantityPreference
 return count==8 and 8 or(count==1 and 1 or 3)
 end
 function settingsUI.requestSelectedHatch(egg,count)
@@ -9945,11 +9939,11 @@ end)
 end
 setEgg=toggle(eggRow,function(v)
 if not v then
-if eggMode=="Egg"and eggSelected~="Thanksgiving"then stopHatch()end
+if eggMode=="Egg"and eggSelected~="Thanksgiving Egg"then stopHatch()end
 settingsUI.refreshEventHatch()
 return
 end
-if eggMode=="Egg"and eggSelected=="Thanksgiving"then stopHatch()end
+if eggMode=="Egg"and eggSelected=="Thanksgiving Egg"then stopHatch()end
 eggSelected=settingsUI.normalHatchEgg
 if setters.chest then setters.chest(false)end
 startHatch("Egg")
@@ -9957,14 +9951,14 @@ settingsUI.refreshEventHatch()
 end)
 settingsUI.setEventHatch=function(v)
 if not v then
-if eggMode=="Egg"and eggSelected=="Thanksgiving"then
+if eggMode=="Egg"and eggSelected=="Thanksgiving Egg"then
 stopHatch()
 eggSelected=settingsUI.normalHatchEgg
 end
 else
-if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving Egg")then
 setEgg(false)
-eggSelected="Thanksgiving"
+eggSelected="Thanksgiving Egg"
 if setters.chest then setters.chest(false)end
 startHatch("Egg")
 end
@@ -11136,7 +11130,7 @@ end)
 end
 local eggOptions={}
 for _,e in ipairs(raw)do
-if e[1]~="Thanksgiving"then
+if e[1]~="Thanksgiving Egg"then
 table.insert(eggOptions,{
 label=e[1].." Egg",
 value=e[1]
@@ -11144,10 +11138,10 @@ value=e[1]
 end
 end
 settingsUI.selectHatchEgg=function(value,name)
-if value=="Thanksgiving"or not eggs[value]then return end
+if value=="Thanksgiving Egg"or not eggs[value]then return end
 settingsUI.normalHatchEgg=value
 eggSelect.Text=name
-if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving Egg")then
 eggSelected=value
 if settingsUI.setDeleteRarity then settingsUI.setDeleteRarity(settingsUI.getDeleteRarity())end
 if eggMode=="Egg"and not(flags.boss and bossPresent)then returnToEgg()end
@@ -11156,7 +11150,7 @@ settingsUI.refreshEventHatch()
 if configStateChanged then configStateChanged()end
 end
 dropdown(eggSelect,eggOptions,settingsUI.selectHatchEgg)
-dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving"}},function()settingsUI.eventEggSelect.Text="Thanksgiving Egg"end)
+dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving Egg"}},function()settingsUI.eventEggSelect.Text="Thanksgiving Egg"end)
 do
 local choices={{label="1x Hatch",value=1},{label="3x Hatch",value=3},{label="8x Hatch",value=8}}
 settingsUI.normalizeHatchQuantity=function(value)
@@ -11181,7 +11175,7 @@ dropdown(settingsUI.hatchQuantityButton,choices,settingsUI.setHatchQuantity)
 dropdown(settingsUI.eventQuantityButton,choices,settingsUI.setEventQuantity)
 end
 on(settingsUI.eventHatchButton.MouseButton1Click,function()
-settingsUI.setEventHatch(not(eggMode=="Egg"and eggSelected=="Thanksgiving"))
+settingsUI.setEventHatch(not(eggMode=="Egg"and eggSelected=="Thanksgiving Egg"))
 end)
 local selectedIsland=1
 local islandOptions={}
@@ -13089,7 +13083,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.178",
+Version="11.9.180",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -13104,7 +13098,7 @@ DeleteRarity=settingsUI.getDeleteRarity(),
 DeleteMutation=settingsUI.getDeleteMutation and settingsUI.getDeleteMutation()or"",
 AutoClaimIndex=settingsUI.indexIsOn(),
 HideIndexRewards=settingsUI.indexHideIsOn(),
-AutoEgg=eggMode=="Egg"and eggSelected~="Thanksgiving",
+AutoEgg=eggMode=="Egg"and eggSelected~="Thanksgiving Egg",
 AutoTreasure=settingsUI.treasureIsOn(),
 TreasureQuantity=settingsUI.treasureQuantityPreference,
 HatchQuantity=settingsUI.hatchQuantityPreference,
@@ -13112,7 +13106,7 @@ EventHatchQuantity=settingsUI.eventQuantityPreference,
 Movement=settingsUI.getMovementConfig(),
 Render=settingsUI.getRenderConfig(),
 AutoBuyIsland=settingsUI.islandBuyIsOn(),
-AutoEvent=eggMode=="Egg"and eggSelected=="Thanksgiving",
+AutoEvent=eggMode=="Egg"and eggSelected=="Thanksgiving Egg",
 InfiniteJump=infiniteJump,
 Optimizer=optimizeEnabled,
 AutoLoad=autoLoad,
@@ -13158,7 +13152,7 @@ if type(data.AntiAFK)=="boolean"then
 settingsUI.setAntiAfk(data.AntiAFK)
 end
 local normal=data.NormalEgg or data.Egg
-if type(normal)~="string"or normal=="Thanksgiving"or not eggs[normal]then normal="Basic"end
+if type(normal)~="string"or normal=="Thanksgiving Egg"or not eggs[normal]then normal="Basic"end
 settingsUI.normalHatchEgg=normal
 eggSelected=normal
 eggSelect.Text=normal.." Egg"
@@ -13219,7 +13213,7 @@ settingsUI.setIslandBuy(false)
 settingsUI.setIslandBuy(data.AutoBuyIsland)
 end
 settingsUI.setShrine(data.AutoShrine==true)
-if data.AutoEvent==true or(data.AutoEgg==true and data.Egg=="Thanksgiving")then
+if data.AutoEvent==true or(data.AutoEgg==true and(data.Egg=="Thanksgiving Egg"or data.Egg=="Thanksgiving"))then
 settingsUI.setEventHatch(true)
 elseif data.AutoEgg==true then
 setEgg(true)
@@ -13631,8 +13625,9 @@ local uid=tonumber(packed[5])or 0
 local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
+local eventEgg=packed[9]=="Thanksgiving Egg"or packed[9]=="Thanksgiving"
 return{
-Version="11.9.178",
+Version="11.9.180",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -13644,14 +13639,14 @@ AutoTrade=bit(12),AutoAcceptTrade=bit(13),
 AutoTradeItem=extension.AutoTradeItem==true,ItemTradeAmount=tonumber(extension.ItemTradeAmount)or 1,ItemTradeId=type(extension.ItemTradeId)=="string"and extension.ItemTradeId or"PirateVaultKey"
 },
 Webhook={URL=packed[7],Enabled=bit(14)},
-Island=packed[8],Egg=packed[9],
+Island=packed[8],Egg=eventEgg and"Thanksgiving Egg"or packed[9],
 ShrineBlessing=({Golden=true,Luck=true,AutoClicker=true})[packed[11]]and packed[11]or"Golden",
 DeleteRarity=type(packed[12])=="string"and packed[12]or"",
 DeleteMutation=packed[1]==4 and type(packed[13])=="string"and packed[13]or(packed[1]==3 and"Normal"or""),
 AutoClaimIndex=(packed[1]==4 and packed[14]==true)or(packed[1]==3 and packed[13]==true),
 HideIndexRewards=(packed[1]==4 and packed[15]~=false)or(packed[1]==3 and packed[14]~=false),
-AutoEgg=bit(0)and packed[9]~="Thanksgiving",AutoEvent=bit(1)or(bit(0)and packed[9]=="Thanksgiving"),
-NormalEgg=extension.NormalEgg or(packed[9]~="Thanksgiving"and packed[9]or"Basic"),
+AutoEgg=bit(0)and not eventEgg,AutoEvent=bit(1)or(bit(0)and eventEgg),
+NormalEgg=extension.NormalEgg or(not eventEgg and packed[9]or"Basic"),
 AutoTreasure=extension.AutoTreasure==true,
 TreasureQuantity=settingsUI.normalizeTreasureQuantity(extension.TreasureQuantity),
 HatchQuantity=settingsUI.normalizeHatchQuantity(extension.HatchQuantity),
@@ -14802,11 +14797,24 @@ loadingFinished=true
 if loading.Parent then loading:Destroy()end
 if float.Parent then float.Visible=true end
 end
+local loadingDuration=10
+local loadingStartedAt=os.clock()
+task.spawn(function()
+while alive and loading.Parent and not loadingFinished do
+local progress=math.clamp((os.clock()-loadingStartedAt)/loadingDuration,0,1)
+barFill.Size=UDim2.fromScale(progress,1)
+barLabel.Text="Loading... "..tostring(math.floor(progress*100)).."%"
+if progress>=1 then break end
+task.wait(0.05)
+end
+if not alive or not loading.Parent then return end
 barFill.Size=UDim2.fromScale(1,1)
 barLabel.Text="Loading... 100%"
+task.wait(0.15)
 finishLoading()
+end)
 print(
-"[AGONY HUB DEV V11.9.178] Ready"
+"[AGONY HUB DEV V11.9.180] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -14828,5 +14836,5 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.178 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.180 STARTUP ERROR]",err)
 end
