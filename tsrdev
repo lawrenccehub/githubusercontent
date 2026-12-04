@@ -3,44 +3,44 @@ warn("[AGONY HUB] Tap Simulator Reborn only. Unsupported PlaceId: "..tostring(ga
 return
 end
 local function cleanupPreviousExecution()
-local env=_G
-if type(getgenv)=="function" then
-local ok,value=pcall(getgenv)
-if ok and type(value)=="table" then env=value end
+local scopes={_G}
+if type(getgenv)=="function" then local ok,value=pcall(getgenv);if ok and type(value)=="table" then table.insert(scopes,value)end end
+if type(shared)=="table" then table.insert(scopes,shared)end
+local names={AgonyHubV85=true,AgonyFloatingGUI=true,AgonyWhiteScreen=true,AgonyAccessGate=true}
+local parents={}
+local player=game:GetService("Players").LocalPlayer
+if player then local pg=player:WaitForChild("PlayerGui",15);if pg then table.insert(parents,pg)end end
+pcall(function()if type(gethui)=="function" then local p=gethui();if typeof(p)=="Instance" then table.insert(parents,p)end end end)
+pcall(function()table.insert(parents,game:GetService("CoreGui"))end)
+local function owned(node)
+return node:IsA("ScreenGui") and (names[node.Name] or node.Name:match("^AgonyHubV%d+$")~=nil or node:GetAttribute("AGONYManagedUI")==true)
+end
+local function collect()
+local found,seen={},{}
+for _,parent in ipairs(parents)do
+pcall(function()for _,node in ipairs(parent:GetDescendants())do if not seen[node] and owned(node)then seen[node]=true;table.insert(found,node)end end end)
+end
+return found
 end
 local already={}
-local cleanupOK=true
-for _,scope in ipairs({_G,env})do
+for _,scope in ipairs(scopes)do
 for _,key in ipairs({"AGONY_DEV_CLEANUP","AgonyV85Cleanup","AgonyV7Cleanup"})do
 local f=scope[key]
-if type(f)=="function" and not already[f] then
-already[f]=true
-local ok,err=pcall(f)
-if not ok then cleanupOK=false;warn("[AGONY HUB] Previous execution cleanup failed: "..tostring(err))end
-end
-if type(f)=="function" and scope[key]==f and cleanupOK then scope[key]=nil end
+if type(f)=="function" and not already[f] then already[f]=true;local ok,err=pcall(f);if not ok then warn("[AGONY HUB] Previous cleanup: "..tostring(err))end end
+if type(f)=="function" and scope[key]==f then scope[key]=nil end
 end
 end
-local names={"AgonyHubV85","AgonyHubV110","AgonyHubV111","AgonyHubV112","AgonyHubV113","AgonyHubV114","AgonyHubV115","AgonyHubV116","AgonyHubV117","AgonyHubV118","AgonyHubV119","AgonyFloatingGUI","AgonyWhiteScreen","AgonyAccessGate"}
-local function clearOldAgonyGui(parent)
-if typeof(parent)~="Instance" then return end
-for _,name in ipairs(names)do
-for _,child in ipairs(parent:GetChildren())do
-if child.Name==name and child:IsA("ScreenGui") then child:Destroy()end
+for _,node in ipairs(collect())do
+local stop=node:FindFirstChild("AgonyStopExecution")
+if stop and stop:IsA("BindableEvent")then pcall(function()stop:Fire()end)end
 end
-end
-end
-local player=game:GetService("Players").LocalPlayer
-if player then
-local pg=player:WaitForChild("PlayerGui",15)
-if pg then clearOldAgonyGui(pg)end
-end
-pcall(function()if type(gethui)=="function" then clearOldAgonyGui(gethui())end end)
-pcall(function()clearOldAgonyGui(game:GetService("CoreGui"))end)
-return cleanupOK
+task.wait(.15)
+for _,node in ipairs(collect())do pcall(function()node.Enabled=false;node:Destroy()end)end
+task.wait(.1)
+return #collect()==0
 end
 local cleanupOK,cleanupDone=pcall(cleanupPreviousExecution)
-if not cleanupOK or cleanupDone~=true then warn("[AGONY HUB] Restart the game before executing again.");return end
+if not cleanupOK or cleanupDone~=true then warn("[AGONY HUB] Old UI could not be cleared. Restart the game.");return end
 local function agonyAuthorize()
 local Players=game:GetService("Players")
 local Http=game:GetService("HttpService")
@@ -427,6 +427,22 @@ end
 pcall(function()screen:Destroy()end)
 pcall(function()floating:Destroy()end)
 end
+local stopRequested=false
+local function stopExecution()
+if stopRequested then return end
+stopRequested=true
+alive=false
+if startup.stop then pcall(startup.stop)end
+if startup.abort then pcall(startup.abort)end
+end
+local stopSignal=ui("BindableEvent",screen,{Name="AgonyStopExecution"})
+on(stopSignal.Event,stopExecution)
+on(screen.Destroying,stopExecution)
+_G.AGONY_DEV_CLEANUP=stopExecution
+env.AGONY_DEV_CLEANUP=stopExecution
+if type(shared)=="table" then shared.AGONY_DEV_CLEANUP=stopExecution end
+screen:SetAttribute("AGONYManagedUI",true)
+floating:SetAttribute("AGONYManagedUI",true)
 screen:SetAttribute("TS2ScreenHideKeep",true)
 floating:SetAttribute("TS2ScreenHideKeep",true)
 screen.Parent=pg
@@ -15017,10 +15033,13 @@ if floating.Parent then
 floating:Destroy()
 end
 end
-_G.AGONY_DEV_CLEANUP=cleanup
-_G.AgonyV85Cleanup=cleanup
-_G.AgonyV7Cleanup=cleanup
-env.AGONY_DEV_CLEANUP=cleanup
+if stopRequested then pcall(cleanup);return end
+startup.stop=cleanup
+_G.AGONY_DEV_CLEANUP=stopExecution
+_G.AgonyV85Cleanup=stopExecution
+_G.AgonyV7Cleanup=stopExecution
+env.AGONY_DEV_CLEANUP=stopExecution
+if type(shared)=="table" then shared.AGONY_DEV_CLEANUP=stopExecution end
 local loadingFinished=false
 local function finishLoading()
 if not alive or loadingFinished then return end
