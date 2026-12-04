@@ -5,6 +5,7 @@ end
 local function agonyAuthorize()
 local Players=game:GetService("Players")
 local Http=game:GetService("HttpService")
+local TweenService=game:GetService("TweenService")
 local player=Players.LocalPlayer
 if not player then return false end
 local pg=player:WaitForChild("PlayerGui",15)
@@ -35,34 +36,94 @@ if type(data.key)=="string" then local r=verifyKey(data.key);if valid(r) then re
 local previous=pg:FindFirstChild("AgonyAccessGate")
 if previous then previous:Destroy()end
 local function make(kind,parent,props)
-local x=Instance.new(kind);for k,v in pairs(props)do x[k]=v end;x.Parent=parent;return x
+local x=Instance.new(kind)
+for k,v in pairs(props)do x[k]=v end
+x.Parent=parent
+return x
 end
-local red=Color3.fromRGB(225,47,75)
-local pale=Color3.fromRGB(246,234,240)
-local muted=Color3.fromRGB(176,153,164)
+local accent=Color3.fromRGB(255,72,110)
+local accent2=Color3.fromRGB(255,132,70)
+local pale=Color3.fromRGB(246,238,243)
+local muted=Color3.fromRGB(171,157,168)
+local dark=Color3.fromRGB(24,19,24)
+local surface=Color3.fromRGB(34,24,31)
 local gui=make("ScreenGui",pg,{Name="AgonyAccessGate",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2147483647})
-local frame=make("Frame",gui,{Size=UDim2.new(0.92,0,0,350),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundColor3=Color3.fromRGB(23,17,23),BorderSizePixel=0})
-make("UISizeConstraint",frame,{MaxSize=Vector2.new(420,350)})
-make("UICorner",frame,{CornerRadius=UDim.new(0,14)})
-make("UIStroke",frame,{Color=red,Transparency=.3,Thickness=1.5})
-local function label(text,y,h,size,color)
-return make("TextLabel",frame,{Text=text,Position=UDim2.fromOffset(18,y),Size=UDim2.new(1,-36,0,h),BackgroundTransparency=1,TextColor3=color,Font=Enum.Font.GothamMedium,TextSize=size,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left})
+local overlay=make("Frame",gui,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=1,BorderSizePixel=0})
+local frame=make("Frame",gui,{Size=UDim2.new(0.9,0,0,320),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.56,0),BackgroundColor3=dark,BorderSizePixel=0,BackgroundTransparency=1})
+make("UISizeConstraint",frame,{MaxSize=Vector2.new(430,320)})
+make("UICorner",frame,{CornerRadius=UDim.new(0,16)})
+make("UIStroke",frame,{Color=accent,Transparency=.55,Thickness=1.4})
+local glow=make("Frame",frame,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.new(1,40,1,40),BackgroundColor3=accent,BackgroundTransparency=.92,BorderSizePixel=0,ZIndex=0})
+make("UICorner",glow,{CornerRadius=UDim.new(0,24)})
+local header=make("TextLabel",frame,{Text="AGONY HUB",Position=UDim2.fromOffset(22,14),Size=UDim2.new(1,-44,0,32),BackgroundTransparency=1,TextColor3=accent,Font=Enum.Font.GothamBold,TextSize=24,TextXAlignment=Enum.TextXAlignment.Left,TextTransparency=1})
+local subtitle=make("TextLabel",frame,{Text="Secure access checkpoint",Position=UDim2.fromOffset(22,46),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,TextTransparency=1})
+local keyBox=make("TextBox",frame,{Position=UDim2.fromOffset(22,78),Size=UDim2.new(1,-44,0,42),BackgroundColor3=surface,BackgroundTransparency=1,BorderSizePixel=0,TextColor3=pale,TextTransparency=1,PlaceholderColor3=muted,PlaceholderText="Paste your AGONY key here",Text="",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=13,TextTruncate=Enum.TextTruncate.AtEnd})
+make("UICorner",keyBox,{CornerRadius=UDim.new(0,10)})
+make("UIStroke",keyBox,{Color=Color3.fromRGB(86,58,70),Transparency=.35,Thickness=1})
+local function button(text,y,baseColor,textColor,height)
+local b=make("TextButton",frame,{Text=text,Position=UDim2.fromOffset(22,y),Size=UDim2.new(1,-44,0,height or 38),BackgroundColor3=baseColor,BackgroundTransparency=1,TextColor3=textColor or pale,TextTransparency=1,BorderSizePixel=0,Font=Enum.Font.GothamBold,TextSize=13,AutoButtonColor=false})
+make("UICorner",b,{CornerRadius=UDim.new(0,10)})
+make("UIStroke",b,{Color=Color3.fromRGB(255,255,255),Transparency=.88,Thickness=1})
+return b
 end
-local function button(text,y,color)
-local b=make("TextButton",frame,{Text=text,Position=UDim2.fromOffset(18,y),Size=UDim2.new(1,-36,0,36),BackgroundColor3=color,TextColor3=pale,BorderSizePixel=0,Font=Enum.Font.GothamBold,TextSize=13});make("UICorner",b,{CornerRadius=UDim.new(0,8)});return b
+local verify=button("CHECK KEY",126,accent)
+local getKey=button("GET KEY",172,Color3.fromRGB(48,34,40))
+local premium=button("BUY PREMIUM",218,Color3.fromRGB(60,42,67))
+local close=button("CANCEL",276,Color3.fromRGB(43,33,40),pale,28)
+local status=make("TextLabel",frame,{Text="Use a free key or unlock premium access in your browser.",Position=UDim2.fromOffset(22,252),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextTransparency=1})
+local animated={header,subtitle,keyBox,verify,getKey,premium,status,close}
+for _,obj in ipairs(animated)do
+obj.Position=obj.Position+UDim2.fromOffset(0,10)
 end
-label("AGONY HUB",10,35,24,red)
-label("Access verification",46,22,13,muted)
-local keyBox=make("TextBox",frame,{Position=UDim2.fromOffset(18,76),Size=UDim2.new(1,-36,0,38),BackgroundColor3=Color3.fromRGB(40,28,36),BorderSizePixel=0,TextColor3=pale,PlaceholderColor3=muted,PlaceholderText="Enter your access key",Text="",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd})
-make("UICorner",keyBox,{CornerRadius=UDim.new(0,8)})
-local verify=button("VERIFY KEY",122,red)
-local getKey=button("GET FREE KEY · COPY WEBSITE",166,Color3.fromRGB(54,35,46))
-local premium=button("PREMIUM · SIGN IN WITH DISCORD",210,Color3.fromRGB(65,43,66))
-local status=label("Free: enter your key. Premium: approve your device in your browser.",250,55,12,muted)
-local close=button("CANCEL",306,Color3.fromRGB(45,34,42))
+local function tween(obj,info,props)
+local t=TweenService:Create(obj,info,props)
+t:Play()
+return t
+end
+local function reveal(obj,delay,extra)
+task.delay(delay,function()
+if not gui.Parent or not obj.Parent then return end
+local props=extra or {}
+props.Position=obj.Position-UDim2.fromOffset(0,10)
+if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then props.TextTransparency=0 end
+if obj==keyBox then props.BackgroundTransparency=0 end
+if obj:IsA("TextButton") then props.BackgroundTransparency=0 end
+local ti=TweenInfo.new(.28,Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
+tween(obj,ti,props)
+end)
+end
+local function playIntro()
+tween(overlay,TweenInfo.new(.2),{BackgroundTransparency=.25})
+tween(frame,TweenInfo.new(.28,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{BackgroundTransparency=0,Position=UDim2.new(.5,0,.5,0)})
+tween(glow,TweenInfo.new(.45,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{BackgroundTransparency=.97,Size=UDim2.new(1,12,1,12)})
+reveal(header,.03)
+reveal(subtitle,.07)
+reveal(keyBox,.11)
+reveal(verify,.15)
+reveal(getKey,.19)
+reveal(premium,.23)
+reveal(status,.27)
+reveal(close,.31,{BackgroundTransparency=.08})
+end
+playIntro()
 local done,allowed,busy=false,false,false
 local function finish(ok)
-if done then return end;done=true;allowed=ok;gui:Destroy()
+if done then return end
+local result=ok==true
+done=true
+allowed=result
+local closeInfo=TweenInfo.new(.18,Enum.EasingStyle.Quad,Enum.EasingDirection.In)
+for _,obj in ipairs(animated)do
+pcall(function()
+local props={Position=obj.Position+UDim2.fromOffset(0,8)}
+if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then props.TextTransparency=1 end
+if obj==keyBox or obj:IsA("TextButton") then props.BackgroundTransparency=1 end
+tween(obj,closeInfo,props)
+end)
+end
+tween(frame,closeInfo,{BackgroundTransparency=1,Position=UDim2.new(.5,0,.48,0)})
+tween(overlay,closeInfo,{BackgroundTransparency=1})
+task.delay(.2,function()if gui then gui:Destroy() end end)
 end
 local function message(text)if not done and gui.Parent then status.Text=text end end
 local function copy(text)
@@ -70,27 +131,41 @@ if type(setclipboard)=="function" then local ok=pcall(setclipboard,text);if ok t
 keyBox.Text=text;keyBox:CaptureFocus();keyBox.CursorPosition=#text+1;keyBox.SelectionStart=1;return false
 end
 close.Activated:Connect(function()finish(false)end)
-getKey.Activated:Connect(function()if busy or done then return end;local copied=copy(base);message(copied and "Website copied. Open it in your browser." or "Copy the website address from the text box.")end)
+getKey.Activated:Connect(function()
+if busy or done then return end
+local copied=copy(base)
+message(copied and "Key portal copied. Open it in your browser to get a fresh access code." or "Portal link placed in the box. Copy it and open it in your browser.")
+end)
 verify.Activated:Connect(function()
 if busy or done then return end
 local key=keyBox.Text:match("^%s*(.-)%s*$")
-if not key or #key>60 or not key:match("^AGONY%-[A-F0-9]+$") and not key:match("^AGONY%-P%-[A-F0-9]+$") then message("Enter a valid AGONY HUB key.");return end
-busy=true;message("Verifying key...");local result=verifyKey(key);busy=false;if done then return end
+if not key or #key>80 or not key:match("^AGONY%-[A-F0-9]+$") and not key:match("^AGONY%-P%-[A-F0-9]+$") then message("Paste a valid AGONY HUB key first.");return end
+busy=true;message("Checking your key...")
+local result=verifyKey(key)
+busy=false
+if done then return end
 if valid(result) then data.key=key;data.token=nil;save();finish(true)else message("Access denied: "..tostring(result.error or "KEY_INVALID"))end
 end)
 premium.Activated:Connect(function()
-if busy or done then return end;busy=true;message("Creating secure device approval...")
-local r=call("pair_start",{});if done then return end
-if r.ok~=true or type(r.token)~="string" or type(r.url)~="string" or r.url:sub(1,#base)~=base then busy=false;message("Unable to start approval: "..tostring(r.error or "INVALID_RESPONSE"));return end
-local copied=copy(r.url);message(copied and "Approval link copied. Open it in your browser, sign in and approve this device." or "Copy the link from the text box, open it in your browser and approve.")
+if busy or done then return end
+busy=true
+message("Preparing premium approval...")
+local r=call("pair_start",{})
+if done then return end
+if r.ok~=true or type(r.token)~="string" or type(r.url)~="string" or r.url:sub(1,#base)~=base then busy=false;message("Premium approval could not start: "..tostring(r.error or "INVALID_RESPONSE"));return end
+local copied=copy(r.url)
+message(copied and "Premium link copied. Open it, sign in and approve this device." or "Open the premium link from the box and approve this device in your browser.")
 local deadline=os.clock()+600
 while not done and gui.Parent and os.clock()<deadline do
- task.wait(5);if done or not gui.Parent then break end
- local result=verifyToken(r.token);if done then return end
+ task.wait(5)
+ if done or not gui.Parent then break end
+ local result=verifyToken(r.token)
+ if done then return end
  if valid(result) then data.token=r.token;data.key=nil;save();finish(true);return end
- if result.error=="PAIR_EXPIRED" or result.error=="PAIR_INVALID" or result.error=="KEY_EXPIRED" or result.error=="DEVICE_RESET" then message("Approval expired or unavailable. Try again.");busy=false;return end
+ if result.error=="PAIR_EXPIRED" or result.error=="PAIR_INVALID" or result.error=="KEY_EXPIRED" or result.error=="DEVICE_RESET" then message("Premium approval expired or became unavailable. Try again.");busy=false;return end
 end
-busy=false;message("Approval timed out. Try again.")
+busy=false
+message("Premium approval timed out. Try again.")
 end)
 while not done and gui.Parent do task.wait(.1)end
 return allowed
