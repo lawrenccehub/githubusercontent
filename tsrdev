@@ -11,6 +11,7 @@ if not player then return false end
 local pg=player:WaitForChild("PlayerGui",15)
 if not pg then return false end
 local base="https://agonyhub.host.orihost.cc/"
+local premiumURL="https://discord.gg/rfmnS7qEez"
 local path="agony-access.json"
 local data={}
 local function save()
@@ -58,7 +59,7 @@ make("UIStroke",frame,{Color=accent,Transparency=.55,Thickness=1.4})
 local glow=make("Frame",frame,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.new(1,40,1,40),BackgroundColor3=accent,BackgroundTransparency=.92,BorderSizePixel=0,ZIndex=0})
 make("UICorner",glow,{CornerRadius=UDim.new(0,24)})
 local header=make("TextLabel",frame,{Text="AGONY HUB",Position=UDim2.fromOffset(22,14),Size=UDim2.new(1,-44,0,32),BackgroundTransparency=1,TextColor3=accent,Font=Enum.Font.GothamBold,TextSize=24,TextXAlignment=Enum.TextXAlignment.Left,TextTransparency=1})
-local subtitle=make("TextLabel",frame,{Text="Secure access checkpoint",Position=UDim2.fromOffset(22,46),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,TextTransparency=1})
+local subtitle=make("TextLabel",frame,{Text="Tap Simulator Reborn",Position=UDim2.fromOffset(22,46),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,TextTransparency=1})
 local keyBox=make("TextBox",frame,{Position=UDim2.fromOffset(22,84),Size=UDim2.new(1,-44,0,42),BackgroundColor3=surface,BackgroundTransparency=1,BorderSizePixel=0,TextColor3=pale,TextTransparency=1,PlaceholderColor3=muted,PlaceholderText="Paste your AGONY key here",Text="",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=13,TextTruncate=Enum.TextTruncate.AtEnd,TextXAlignment=Enum.TextXAlignment.Center})
 make("UICorner",keyBox,{CornerRadius=UDim.new(0,10)})
 make("UIStroke",keyBox,{Color=Color3.fromRGB(86,58,70),Transparency=.35,Thickness=1})
@@ -68,14 +69,14 @@ make("UICorner",b,{CornerRadius=UDim.new(0,10)})
 make("UIStroke",b,{Color=Color3.fromRGB(255,255,255),Transparency=.88,Thickness=1})
 return b
 end
-local verify=button("CHECK KEY",136,accent,pale,40)
+local verify=button("CHECK KEY",136,Color3.fromRGB(220,32,48),Color3.new(1,1,1),40)
 local getKey=button("GET KEY",186,Color3.fromRGB(48,34,40),pale,38)
 getKey.Position=UDim2.new(0,22,0,186)
 getKey.Size=UDim2.new(0.5,-27,0,38)
 local premium=button("BUY PREMIUM",186,Color3.fromRGB(60,42,67),pale,38)
 premium.Position=UDim2.new(0.5,5,0,186)
 premium.Size=UDim2.new(0.5,-27,0,38)
-local status=make("TextLabel",frame,{Text="Use a free key or unlock premium access in your browser.",Position=UDim2.fromOffset(22,232),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,TextTransparency=1})
+local status=make("TextLabel",frame,{Text="Get a free key or join Discord for premium access.",Position=UDim2.fromOffset(22,232),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,TextTransparency=1})
 local close=button("CANCEL",256,Color3.fromRGB(43,33,40),pale,30)
 close.AnchorPoint=Vector2.new(.5,0)
 close.Position=UDim2.new(.5,0,0,256)
@@ -157,24 +158,8 @@ if valid(result) then data.key=key;data.token=nil;save();finish(true)else messag
 end)
 premium.Activated:Connect(function()
 if busy or done then return end
-busy=true
-message("Preparing premium approval...")
-local r=call("pair_start",{})
-if done then return end
-if r.ok~=true or type(r.token)~="string" or type(r.url)~="string" or r.url:sub(1,#base)~=base then busy=false;message("Premium approval could not start: "..tostring(r.error or "INVALID_RESPONSE"));return end
-local copied=copy(r.url)
-message(copied and "Premium link copied. Open it, sign in and approve this device." or "Open the premium link from the box and approve this device in your browser.")
-local deadline=os.clock()+600
-while not done and gui.Parent and os.clock()<deadline do
- task.wait(5)
- if done or not gui.Parent then break end
- local result=verifyToken(r.token)
- if done then return end
- if valid(result) then data.token=r.token;data.key=nil;save();finish(true);return end
- if result.error=="PAIR_EXPIRED" or result.error=="PAIR_INVALID" or result.error=="KEY_EXPIRED" or result.error=="DEVICE_RESET" then message("Premium approval expired or became unavailable. Try again.");busy=false;return end
-end
-busy=false
-message("Premium approval timed out. Try again.")
+local copied=copy(premiumURL)
+message(copied and "Discord invite copied. Open it to buy premium." or "Copy the Discord invite from the box and open it in your browser.")
 end)
 while not done and gui.Parent do task.wait(.1)end
 return allowed
