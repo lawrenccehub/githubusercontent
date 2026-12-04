@@ -2,6 +2,102 @@ if game.PlaceId~=72858262610964 then
 warn("[AGONY HUB] Tap Simulator Reborn only. Unsupported PlaceId: "..tostring(game.PlaceId))
 return
 end
+local function agonyAuthorize()
+local Players=game:GetService("Players")
+local Http=game:GetService("HttpService")
+local player=Players.LocalPlayer
+if not player then return false end
+local pg=player:WaitForChild("PlayerGui",15)
+if not pg then return false end
+local base="https://agonyhub.host.orihost.cc/"
+local path="agony-access.json"
+local data={}
+local function save()
+if type(writefile)=="function" then pcall(function()writefile(path,Http:JSONEncode(data))end)end
+end
+if type(readfile)=="function" then pcall(function()local value=Http:JSONDecode(readfile(path));if type(value)=="table" then data=value end end)end
+if type(data.device)~="string" or #data.device<16 or #data.device>128 or not data.device:match("^[%w._:%-]+$") then data.device=Http:GenerateGUID(false);data.key=nil;data.token=nil;save()end
+local req=request or http_request or httprequest or (syn and syn.request)
+if type(req)~="function" then warn("[AGONY HUB] HTTPS request support unavailable.");return false end
+local function call(action,payload)
+payload.hwid=data.device
+local ok,response=pcall(req,{Url=base.."?action="..action,Method="POST",Headers={["Content-Type"]="application/json",Accept="application/json"},Body=Http:JSONEncode(payload)})
+if not ok or type(response)~="table" then return {error="CONNECTION_FAILED"} end
+local parsed,result=pcall(function()return Http:JSONDecode(response.Body or response.body or "")end)
+if not parsed or type(result)~="table" then return {error="INVALID_RESPONSE"} end
+return result
+end
+local function valid(r)return r.valid==true and (r.expires_at==nil or (type(r.expires_at)=="number" and r.expires_at>os.time()))end
+local function verifyKey(key)return call("verify",{key=key})end
+local function verifyToken(token)return call("pair_poll",{token=token})end
+if type(data.token)=="string" then local r=verifyToken(data.token);if valid(r) then return true end;if r.error=="KEY_EXPIRED" or r.error=="DEVICE_RESET" or r.error=="PAIR_INVALID" then data.token=nil;save()end end
+if type(data.key)=="string" then local r=verifyKey(data.key);if valid(r) then return true end;if r.error=="KEY_EXPIRED" or r.error=="KEY_INVALID" then data.key=nil;save()end end
+local previous=pg:FindFirstChild("AgonyAccessGate")
+if previous then previous:Destroy()end
+local function make(kind,parent,props)
+local x=Instance.new(kind);for k,v in pairs(props)do x[k]=v end;x.Parent=parent;return x
+end
+local red=Color3.fromRGB(225,47,75)
+local pale=Color3.fromRGB(246,234,240)
+local muted=Color3.fromRGB(176,153,164)
+local gui=make("ScreenGui",pg,{Name="AgonyAccessGate",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2147483647})
+local frame=make("Frame",gui,{Size=UDim2.new(0.92,0,0,350),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundColor3=Color3.fromRGB(23,17,23),BorderSizePixel=0})
+make("UISizeConstraint",frame,{MaxSize=Vector2.new(420,350)})
+make("UICorner",frame,{CornerRadius=UDim.new(0,14)})
+make("UIStroke",frame,{Color=red,Transparency=.3,Thickness=1.5})
+local function label(text,y,h,size,color)
+return make("TextLabel",frame,{Text=text,Position=UDim2.fromOffset(18,y),Size=UDim2.new(1,-36,0,h),BackgroundTransparency=1,TextColor3=color,Font=Enum.Font.GothamMedium,TextSize=size,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left})
+end
+local function button(text,y,color)
+local b=make("TextButton",frame,{Text=text,Position=UDim2.fromOffset(18,y),Size=UDim2.new(1,-36,0,36),BackgroundColor3=color,TextColor3=pale,BorderSizePixel=0,Font=Enum.Font.GothamBold,TextSize=13});make("UICorner",b,{CornerRadius=UDim.new(0,8)});return b
+end
+label("AGONY HUB",10,35,24,red)
+label("Access verification",46,22,13,muted)
+local keyBox=make("TextBox",frame,{Position=UDim2.fromOffset(18,76),Size=UDim2.new(1,-36,0,38),BackgroundColor3=Color3.fromRGB(40,28,36),BorderSizePixel=0,TextColor3=pale,PlaceholderColor3=muted,PlaceholderText="Enter your access key",Text="",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd})
+make("UICorner",keyBox,{CornerRadius=UDim.new(0,8)})
+local verify=button("VERIFY KEY",122,red)
+local getKey=button("GET FREE KEY · COPY WEBSITE",166,Color3.fromRGB(54,35,46))
+local premium=button("PREMIUM · SIGN IN WITH DISCORD",210,Color3.fromRGB(65,43,66))
+local status=label("Free: enter your key. Premium: approve your device in your browser.",250,55,12,muted)
+local close=button("CANCEL",306,Color3.fromRGB(45,34,42))
+local done,allowed,busy=false,false,false
+local function finish(ok)
+if done then return end;done=true;allowed=ok;gui:Destroy()
+end
+local function message(text)if not done and gui.Parent then status.Text=text end end
+local function copy(text)
+if type(setclipboard)=="function" then local ok=pcall(setclipboard,text);if ok then return true end end
+keyBox.Text=text;keyBox:CaptureFocus();keyBox.CursorPosition=#text+1;keyBox.SelectionStart=1;return false
+end
+close.Activated:Connect(function()finish(false)end)
+getKey.Activated:Connect(function()if busy or done then return end;local copied=copy(base);message(copied and "Website copied. Open it in your browser." or "Copy the website address from the text box.")end)
+verify.Activated:Connect(function()
+if busy or done then return end
+local key=keyBox.Text:match("^%s*(.-)%s*$")
+if not key or #key>60 or not key:match("^AGONY%-[A-F0-9]+$") and not key:match("^AGONY%-P%-[A-F0-9]+$") then message("Enter a valid AGONY HUB key.");return end
+busy=true;message("Verifying key...");local result=verifyKey(key);busy=false;if done then return end
+if valid(result) then data.key=key;data.token=nil;save();finish(true)else message("Access denied: "..tostring(result.error or "KEY_INVALID"))end
+end)
+premium.Activated:Connect(function()
+if busy or done then return end;busy=true;message("Creating secure device approval...")
+local r=call("pair_start",{});if done then return end
+if r.ok~=true or type(r.token)~="string" or type(r.url)~="string" or r.url:sub(1,#base)~=base then busy=false;message("Unable to start approval: "..tostring(r.error or "INVALID_RESPONSE"));return end
+local copied=copy(r.url);message(copied and "Approval link copied. Open it in your browser, sign in and approve this device." or "Copy the link from the text box, open it in your browser and approve.")
+local deadline=os.clock()+600
+while not done and gui.Parent and os.clock()<deadline do
+ task.wait(5);if done or not gui.Parent then break end
+ local result=verifyToken(r.token);if done then return end
+ if valid(result) then data.token=r.token;data.key=nil;save();finish(true);return end
+ if result.error=="PAIR_EXPIRED" or result.error=="PAIR_INVALID" or result.error=="KEY_EXPIRED" or result.error=="DEVICE_RESET" then message("Approval expired or unavailable. Try again.");busy=false;return end
+end
+busy=false;message("Approval timed out. Try again.")
+end)
+while not done and gui.Parent do task.wait(.1)end
+return allowed
+end
+local accessOK,accessGranted=pcall(agonyAuthorize)
+if not accessOK or accessGranted~=true then warn("[AGONY HUB] Access not verified.");return end
+
 local startup={}
 local function launch()
 local Players=game:GetService("Players")
