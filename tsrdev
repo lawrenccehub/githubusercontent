@@ -76,7 +76,7 @@ getKey.Size=UDim2.new(0.5,-27,0,38)
 local premium=button("BUY PREMIUM",186,Color3.fromRGB(60,42,67),pale,38)
 premium.Position=UDim2.new(0.5,5,0,186)
 premium.Size=UDim2.new(0.5,-27,0,38)
-local status=make("TextLabel",frame,{Text="Get a free key or join Discord for premium access.",Position=UDim2.fromOffset(22,232),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,TextTransparency=1})
+local status=make("TextLabel",frame,{Text="Need access? Use Get Key or Buy Premium, then continue in your browser.",Position=UDim2.fromOffset(22,232),Size=UDim2.new(1,-44,0,18),BackgroundTransparency=1,TextColor3=muted,Font=Enum.Font.Gotham,TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,TextTransparency=1})
 local close=button("CANCEL",256,Color3.fromRGB(43,33,40),pale,30)
 close.AnchorPoint=Vector2.new(.5,0)
 close.Position=UDim2.new(.5,0,0,256)
@@ -144,7 +144,7 @@ close.Activated:Connect(function()finish(false)end)
 getKey.Activated:Connect(function()
 if busy or done then return end
 local copied=copy(base)
-message(copied and "Key portal copied. Open it in your browser to get a fresh access code." or "Portal link placed in the box. Copy it and open it in your browser.")
+message(copied and "Key portal copied. Paste or open it in your browser to continue." or "The key portal was placed in the box. Paste it into your browser to continue.")
 end)
 verify.Activated:Connect(function()
 if busy or done then return end
@@ -159,7 +159,7 @@ end)
 premium.Activated:Connect(function()
 if busy or done then return end
 local copied=copy(premiumURL)
-message(copied and "Discord invite copied. Open it to buy premium." or "Copy the Discord invite from the box and open it in your browser.")
+message(copied and "Premium access link copied. Paste or open it in your browser to continue." or "The premium link was placed in the box. Paste it into your browser to continue.")
 end)
 while not done and gui.Parent do task.wait(.1)end
 return allowed
