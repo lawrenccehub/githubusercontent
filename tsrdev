@@ -71,8 +71,16 @@ end
 local function valid(r)return r.valid==true and (r.expires_at==nil or (type(r.expires_at)=="number" and r.expires_at>os.time()))end
 local function verifyKey(key)return call("verify",{key=key})end
 local function verifyToken(token)return call("pair_poll",{token=token})end
-if type(data.token)=="string" then local r=verifyToken(data.token);if valid(r) then return true end;if r.error=="KEY_EXPIRED" or r.error=="DEVICE_RESET" or r.error=="PAIR_INVALID" then data.token=nil;save()end end
-if type(data.key)=="string" then local r=verifyKey(data.key);if valid(r) then return true end;if r.error=="KEY_EXPIRED" or r.error=="KEY_INVALID" then data.key=nil;save()end end
+local function session(kind,credential,result)
+return {expires=result.expires_at,check=function()
+if kind=="token" then return verifyToken(credential)end
+return call("session_check",{key=credential})
+end,clear=function()
+if data[kind]==credential then data[kind]=nil;save()end
+end}
+end
+if type(data.token)=="string" then local r=verifyToken(data.token);if valid(r) then return true,session("token",data.token,r)end;if r.error=="KEY_EXPIRED" or r.error=="DEVICE_RESET" or r.error=="PAIR_INVALID" then data.token=nil;save()end end
+if type(data.key)=="string" then local r=verifyKey(data.key);if valid(r) then return true,session("key",data.key,r)end;if r.error=="KEY_EXPIRED" or r.error=="KEY_INVALID" then data.key=nil;save()end end
 local previous=pg:FindFirstChild("AgonyAccessGate")
 if previous then previous:Destroy()end
 local function make(kind,parent,props)
@@ -156,6 +164,7 @@ reveal(close,.46,{BackgroundTransparency=.08})
 end
 playIntro()
 local done,allowed,busy=false,false,false
+local approvedSession=nil
 local function finish(ok)
 if done then return end
 local result=ok==true
@@ -193,7 +202,7 @@ busy=true;message("Checking your key...")
 local result=verifyKey(key)
 busy=false
 if done then return end
-if valid(result) then data.key=key;data.token=nil;save();finish(true)else message("Access denied: "..tostring(result.error or "KEY_INVALID"))end
+if valid(result) then data.key=key;data.token=nil;save();approvedSession=session("key",key,result);finish(true)else message("Access denied: "..tostring(result.error or "KEY_INVALID"))end
 end)
 premium.Activated:Connect(function()
 if busy or done then return end
@@ -201,10 +210,10 @@ local copied=copy(premiumURL)
 message(copied and "Premium access link copied. Paste or open it in your browser to continue." or "The premium link was placed in the box. Paste it into your browser to continue.")
 end)
 while not done and gui.Parent do task.wait(.1)end
-return allowed
+return allowed,approvedSession
 end
-local accessOK,accessGranted=pcall(agonyAuthorize)
-if not accessOK or accessGranted~=true then warn("[AGONY HUB] Access not verified.");return end
+local accessOK,accessGranted,accessSession=pcall(agonyAuthorize)
+if not accessOK or accessGranted~=true or type(accessSession)~="table" then warn("[AGONY HUB] Access not verified.");return end
 
 local startup={}
 local function launch()
@@ -15035,6 +15044,32 @@ end
 end
 if stopRequested then pcall(cleanup);return end
 startup.stop=cleanup
+task.spawn(function()
+local lastVerified=os.clock()
+local denied={KEY_INVALID=true,KEY_EXPIRED=true,DEVICE_RESET=true,HWID_LIMIT=true,PAIR_INVALID=true,PAIR_EXPIRED=true}
+while alive and not stopRequested do
+local delay=15+math.random()*3
+if type(accessSession.expires)=="number" then delay=math.min(delay,math.max(1,accessSession.expires-os.time()))end
+task.wait(delay)
+if not alive or stopRequested then return end
+local ok,result=pcall(accessSession.check)
+if not alive or stopRequested then return end
+local reason=nil
+if ok and type(result)=="table" and result.valid==true then
+lastVerified=os.clock();accessSession.expires=result.expires_at
+elseif ok and type(result)=="table" and denied[result.error] then
+reason=tostring(result.error);pcall(accessSession.clear)
+elseif (type(accessSession.expires)=="number" and os.time()>=accessSession.expires) or os.clock()-lastVerified>=60 then
+reason="VERIFICATION_UNAVAILABLE"
+end
+if reason then
+stopExecution()
+consoleWarn("[AGONY HUB] Access ended: "..reason..". Re-execute to enter a valid key.")
+pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="AGONY HUB",Text="Access ended. Re-execute with a valid key.",Duration=6})end)
+return
+end
+end
+end)
 _G.AGONY_DEV_CLEANUP=stopExecution
 _G.AgonyV85Cleanup=stopExecution
 _G.AgonyV7Cleanup=stopExecution
