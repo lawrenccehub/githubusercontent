@@ -2,6 +2,45 @@ if game.PlaceId~=72858262610964 then
 warn("[AGONY HUB] Tap Simulator Reborn only. Unsupported PlaceId: "..tostring(game.PlaceId))
 return
 end
+local function cleanupPreviousExecution()
+local env=_G
+if type(getgenv)=="function" then
+local ok,value=pcall(getgenv)
+if ok and type(value)=="table" then env=value end
+end
+local already={}
+local cleanupOK=true
+for _,scope in ipairs({_G,env})do
+for _,key in ipairs({"AGONY_DEV_CLEANUP","AgonyV85Cleanup","AgonyV7Cleanup"})do
+local f=scope[key]
+if type(f)=="function" and not already[f] then
+already[f]=true
+local ok,err=pcall(f)
+if not ok then cleanupOK=false;warn("[AGONY HUB] Previous execution cleanup failed: "..tostring(err))end
+end
+if type(f)=="function" and scope[key]==f and cleanupOK then scope[key]=nil end
+end
+end
+local names={"AgonyHubV85","AgonyHubV110","AgonyHubV111","AgonyHubV112","AgonyHubV113","AgonyHubV114","AgonyHubV115","AgonyHubV116","AgonyHubV117","AgonyHubV118","AgonyHubV119","AgonyFloatingGUI","AgonyWhiteScreen","AgonyAccessGate"}
+local function clearOldAgonyGui(parent)
+if typeof(parent)~="Instance" then return end
+for _,name in ipairs(names)do
+for _,child in ipairs(parent:GetChildren())do
+if child.Name==name and child:IsA("ScreenGui") then child:Destroy()end
+end
+end
+end
+local player=game:GetService("Players").LocalPlayer
+if player then
+local pg=player:WaitForChild("PlayerGui",15)
+if pg then clearOldAgonyGui(pg)end
+end
+pcall(function()if type(gethui)=="function" then clearOldAgonyGui(gethui())end end)
+pcall(function()clearOldAgonyGui(game:GetService("CoreGui"))end)
+return cleanupOK
+end
+local cleanupOK,cleanupDone=pcall(cleanupPreviousExecution)
+if not cleanupOK or cleanupDone~=true then warn("[AGONY HUB] Restart the game before executing again.");return end
 local function agonyAuthorize()
 local Players=game:GetService("Players")
 local Http=game:GetService("HttpService")
@@ -195,57 +234,6 @@ if env.AGONY_DEBUG==true then consolePrint(...)end
 end
 local function warn(...)
 if env.AGONY_DEBUG==true then consoleWarn(...)end
-end
-local already={}
-for _,key in ipairs({
-"AGONY_DEV_CLEANUP",
-"AgonyV85Cleanup",
-"AgonyV7Cleanup"
-})do
-local f=_G[key]or env[key]
-if type(f)=="function"
-and not already[f]then
-already[f]=true
-pcall(f)
-end
-end
-for _,name in ipairs({
-"AgonyHubV85",
-"AgonyHubV110",
-"AgonyHubV111",
-"AgonyHubV112",
-"AgonyHubV113",
-"AgonyHubV114",
-"AgonyHubV115",
-"AgonyHubV116",
-"AgonyHubV117",
-"AgonyHubV118",
-"AgonyHubV119",
-"AgonyFloatingGUI"
-})do
-local old=pg:FindFirstChild(name)
-if old then
-old:Destroy()
-end
-end
-do
-local function clearOldAgonyGui(parent)
-if typeof(parent)~="Instance"then return end
-for _,name in ipairs({"AgonyHubV118","AgonyFloatingGUI"})do
-local old=parent:FindFirstChild(name)
-if old and old:IsA("ScreenGui")then
-old:Destroy()
-end
-end
-end
-pcall(function()
-if type(gethui)=="function"then
-clearOldAgonyGui(gethui())
-end
-end)
-pcall(function()
-clearOldAgonyGui(game:GetService("CoreGui"))
-end)
 end
 local alive=true
 local conns={}
