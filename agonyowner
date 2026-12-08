@@ -44,35 +44,23 @@ already[f]=true
 pcall(f)
 end
 end
-for _,name in ipairs({
-"AgonyHubV85",
-"AgonyHubV110",
-"AgonyHubV111",
-"AgonyHubV112",
-"AgonyHubV113",
-"AgonyHubV114",
-"AgonyHubV115",
-"AgonyHubV116",
-"AgonyHubV117",
-"AgonyHubV118",
-"AgonyHubV119",
-"AgonyFloatingGUI"
-})do
-local old=pg:FindFirstChild(name)
-if old then
-old:Destroy()
-end
-end
 do
+local oldNames={
+AgonyHubV7=true,AgonyHubV85=true,AgonyHubV110=true,
+AgonyHubV111=true,AgonyHubV112=true,AgonyHubV113=true,
+AgonyHubV114=true,AgonyHubV115=true,AgonyHubV116=true,
+AgonyHubV117=true,AgonyHubV118=true,AgonyHubV119=true,
+AgonyFloatingGUI=true
+}
 local function clearOldAgonyGui(parent)
 if typeof(parent)~="Instance"then return end
-for _,name in ipairs({"AgonyHubV118","AgonyFloatingGUI"})do
-local old=parent:FindFirstChild(name)
-if old and old:IsA("ScreenGui")then
+for _,old in ipairs(parent:GetChildren())do
+if oldNames[old.Name]and old:IsA("ScreenGui")then
 old:Destroy()
 end
 end
 end
+pcall(clearOldAgonyGui,pg)
 pcall(function()
 if type(gethui)=="function"then
 clearOldAgonyGui(gethui())
@@ -487,7 +475,7 @@ Transparency=0.15
 })
 local version=label(
 side,
-"11.9.148",
+"11.9.192",
 UDim2.fromOffset(120,16),
 UDim2.fromOffset(63,36),
 10
@@ -501,7 +489,7 @@ local navCaption=label(side,"  NAVIGATION",UDim2.fromOffset(164,20),UDim2.fromOf
 navCaption.TextColor3=C.muted
 end
 local tabs={}
-local names={"Home","Main","Farm","Egg","Event","Island","Boss","Trade","Settings"}
+local names={"Home","Main","Farm","Egg","Event","Games","Island","Boss","Trade","Settings"}
 assert(#names>0,"At least one tab is required")
 do
 local tabIcons={
@@ -587,6 +575,27 @@ local alternate=thumbnailFallback and id and("rbxthumb://type=Asset&id="..id.."&
 displayImage(image,fallback,uri,alternate)
 return image
 end
+local function gamesIcon(parent,fallback)
+fallback.Visible=false
+local holder=ui("Frame",parent,{Size=UDim2.fromOffset(30,30),Position=UDim2.fromOffset(9,6),BackgroundTransparency=1,BorderSizePixel=0})
+local body=rounded(ui("Frame",holder,{Size=UDim2.fromOffset(27,17),Position=UDim2.fromOffset(1.5,6.5),BackgroundTransparency=1,BorderSizePixel=0}),6)
+local edge=uiDesign.stroke(body,C.muted,0,2)
+local pieces={}
+local function piece(x,y,w,h,r)
+local part=rounded(ui("Frame",holder,{Size=UDim2.fromOffset(w,h),Position=UDim2.fromOffset(x,y),BackgroundColor3=C.muted,BorderSizePixel=0}),r)
+pieces[#pieces+1]=part
+end
+piece(6,13.5,9,2.5,1)
+piece(9.25,10.25,2.5,9,1)
+piece(19,10,3,3,2)
+piece(22.5,13.5,3,3,2)
+piece(15.5,13.5,3,3,2)
+piece(19,17,3,3,2)
+return function(color)
+edge.Color=color
+for _,part in ipairs(pieces)do part.BackgroundColor3=color end
+end
+end
 local tabScroll=ui("ScrollingFrame",side,{
 Name="AgonyTabScroll",
 Active=true,
@@ -608,11 +617,12 @@ for i,name in ipairs(names)do
 assert(type(name)=="string"and not tabs[name],"Tab names must be unique strings")
 local b=button(tabScroll,"",UDim2.new(1,-5,0,42))
 b.LayoutOrder=i
-local symbols={Home="⌂",Settings="⚙",Main="▦",Farm="◆",Egg="◇",Boss="✦",Trade="⇄",Event="★",Island="⌖"}
+local symbols={Home="⌂",Settings="⚙",Main="▦",Farm="◆",Egg="◇",Boss="✦",Trade="⇄",Event="★",Games="◇",Island="⌖"}
 local index=label(b,symbols[name]or string.format("%02d",i),UDim2.fromOffset(34,42),UDim2.fromOffset(7,0),25)
 index.TextXAlignment=Enum.TextXAlignment.Center
 index.TextColor3=C.muted
 local tabIcon=addIcon(b,index,tabIcons[name],UDim2.fromOffset(30,30),UDim2.fromOffset(9,6),C.muted)
+local customTint=name=="Games"and gamesIcon(b,index)or nil
 local text=label(b,name,UDim2.new(1,-65,1,0),UDim2.fromOffset(48,0),13)
 text.TextTruncate=Enum.TextTruncate.AtEnd
 local rail=rounded(ui("Frame",b,{Size=UDim2.fromOffset(3,28),Position=UDim2.fromOffset(0,7),BackgroundColor3=C.red,BorderSizePixel=0,Visible=false}),2)
@@ -620,7 +630,7 @@ local arrow=label(b,">",UDim2.fromOffset(13,42),UDim2.new(1,-17,0,0),12)
 arrow.TextColor3=C.muted
 local outline=uiDesign.stroke(b,C.line,0.65)
 tabs[name]=b
-uiDesign.tabs[name]={rail=rail,index=index,arrow=arrow,outline=outline,text=text,icon=tabIcon}
+uiDesign.tabs[name]={rail=rail,index=index,arrow=arrow,outline=outline,text=text,icon=tabIcon,customTint=customTint}
 on(b.MouseEnter,function()if not rail.Visible then uiDesign.animate(b,{BackgroundColor3=C.selected:Lerp(C.card,0.55)})end end)
 on(b.MouseLeave,function()if not rail.Visible then uiDesign.animate(b,{BackgroundColor3=C.card})end end)
 end
@@ -1217,9 +1227,25 @@ local setHideEgg
 settingsUI.eventEggSelect=rightButton(card(pages.Event,"Select Event Egg"),"Thanksgiving Egg")
 settingsUI.eventQuantityButton=rightButton(card(pages.Event,"Hatch Quantity"),"3x Hatch")
 settingsUI.eventHatchButton=rightButton(card(pages.Event,"Auto Event Hatch"),"OFF")
+settingsUI.eventEggSelect.Parent.LayoutOrder=10
+settingsUI.eventQuantityButton.Parent.LayoutOrder=20
+settingsUI.eventHatchButton.Parent.LayoutOrder=30
+do
+local function eventHeader(order,title,description)
+local section=ui("Frame",pages.Event,{Size=UDim2.new(1,-5,0,50),BackgroundTransparency=1,LayoutOrder=order})
+local heading=label(section,title,UDim2.new(1,-14,0,18),UDim2.fromOffset(7,8),12)
+heading.TextColor3=C.red
+local detail=label(section,description,UDim2.new(1,-14,0,24),UDim2.fromOffset(7,26),10)
+detail.TextColor3=C.muted
+detail.TextWrapped=true
+detail.TextYAlignment=Enum.TextYAlignment.Top
+end
+eventHeader(0,"EVENT HATCH","Select an event egg and hatch quantity.")
+eventHeader(40,"AUTO DELETE","Filter unwanted pets by rarity and mutation.")
+end
 settingsUI.refreshEventHatch=function()
-settingsUI.eventHatchButton.Text=eggMode=="Egg"and eggSelected=="Thanksgiving"and"ON"or"OFF"
-settingsUI.eventHatchButton.BackgroundColor3=eggMode=="Egg"and eggSelected=="Thanksgiving"and C.selected or C.deep
+settingsUI.eventHatchButton.Text=eggMode=="Egg"and eggSelected=="Thanksgiving Egg"and"ON"or"OFF"
+settingsUI.eventHatchButton.BackgroundColor3=eggMode=="Egg"and eggSelected=="Thanksgiving Egg"and C.selected or C.deep
 end
 local islandSelect=rightButton(
 card(pages.Island,"Select Island"),
@@ -1235,7 +1261,8 @@ local row=card(pages.Island,"Auto Buy Island")
 local nextLabel={Text="--"}
 local info={Text="OFF",TextColor3=C.muted}
 local enabled,pending=false,nil
-local parked,completed=false,false
+local completed=false
+local recovery,failures,portalWaitAt=nil,0,nil
 local approach,ownsMovement,streamAfter=nil,false,0
 local approachKey,approachCount=nil,0
 local entranceCount=0
@@ -1329,10 +1356,13 @@ local name=approach and approach.name or pending and pending.Name
 local function matches(island)
 if type(island)~="string"then return false end
 local needle=island:lower()
+if needle=="steampunk"or needle=="steampunk island"then
+return description:find('"steampunk"',1,true)~=nil or description:find('"steampunk island"',1,true)~=nil
+end
 return description:find('"'..needle..'"',1,true)~=nil
 end
 local awaitingMedieval=pending and pending.Name=="Medieval Island"
-if(wildWestExpected or awaitingMedieval)and not parked
+if(wildWestExpected or awaitingMedieval)and not recovery
 and(not pending or awaitingMedieval)
 and player:GetAttribute("World")=="TimeRift"and matches("Wild West")then
 local root=currentRoot()
@@ -1345,7 +1375,7 @@ return true
 end
 return original(self,options,...)
 end
-if approach and approach.world=="TimeRift"and matches(approach.name)then
+if not recovery and approach and approach.world=="TimeRift"and matches(approach.name)then
 if type(options.OnConfirm)=="function"then
 if not pending and not riftConfirm then
 riftConfirm={Name=approach.name,Root=approach.root,
@@ -1372,6 +1402,7 @@ return false
 end
 settingsUI.islandBuyShutdown=function()
 enabled=false
+recovery=nil
 restoreConfirm()
 end
 local function readData()
@@ -1497,13 +1528,14 @@ TimeRift={
 ["Ice Age"]=CFrame.new(-3.26391602,521.435242,6764.41455,-1,0,4.37113883e-08,0,1,0,-4.37113883e-08,0,-1),
 ["Medieval Island"]=CFrame.new(38.486084,521.435242,6764.41455,-1,0,4.37113883e-08,0,1,0,-4.37113883e-08,0,-1),
 ["Wild West"]=CFrame.new(-37.3836479,547.898193,6690.04639,-0.959623456,0,0.2812877,0,1,0,-0.2812877,0,-0.959623456),
-["Pirate Island"]=CFrame.new(-2.51525879,547.898193,6701.2876,-1.00000012,0,1.62920685e-07,0,1,0,-1.62920685e-07,0,-1.00000012)
+["Pirate Island"]=CFrame.new(-2.51525879,547.898193,6701.2876,-1.00000012,0,1.62920685e-07,0,1,0,-1.62920685e-07,0,-1.00000012),
+["Steampunk Island"]=CFrame.new(29.9876671,547.898193,6690.52734,-0.950081885,0,-0.312000543,0,1,0,0.312000543,0,-0.950081885)
 }
 }
 local riftPortalStand=CFrame.new(-52.5616074,-369.991577,-1528.7002,0.999927938,0,0.0119985426,0,1,0,-0.0119985426,0,0.999927938)
 local function portalStandFor(world,islandName,attempt)
 local worldSet=portalStandOverrides[world]
-return worldSet and(worldSet[islandName]or(world=="TimeRift"and islandName=="Pirate"and worldSet["Pirate Island"])or nil)
+return worldSet and(worldSet[islandName]or(world=="TimeRift"and islandName=="Pirate"and worldSet["Pirate Island"])or(world=="TimeRift"and islandName=="Steampunk"and worldSet["Steampunk Island"])or nil)
 end
 local function approachDrifted(a)
 if not a or not a.root then return true end
@@ -1541,14 +1573,104 @@ end
 return nil
 end
 local function halt(message,color)
-parked=true
 releaseApproach()
 restoreConfirm()
-say(message:gsub(": OFF$",": PAUSED"),color)
+wildWestExpected,wildWestConfirm=false,nil
+approachKey,approachCount,entranceCount=nil,0,0
+timeRiftApproached=false
+riftEntranceRoot,riftEntranceAt=nil,-math.huge
+riftTransferRoot,riftTransferAt=nil,-math.huge
+riftTravelDeadline=nil
+clearRiftEntry()
+portalWaitAt=nil
+streamAfter=0
+if not enabled then recovery=nil;say("OFF");return end
+failures=math.min(failures+1,10)
+local delay=math.min(60,3*2^math.min(failures-1,5))
+recovery={At=os.clock()+delay,Reason=message:gsub(": OFF$","")}
+nextAttempt=0
+say("Recovery queued: "..recovery.Reason,color)
+consoleWarn("[AGONY AUTO BUY ISLAND] Recovery queued:",recovery.Reason,"retry in",delay)
+end
+local function recoverTick(world,now)
+local state=recovery
+if not state then return false end
+if not alive or not enabled then recovery=nil;releaseApproach();return true end
+if pending then return true end
+if bossFighting or(flags.boss and bossPresent)or hatchTradePaused()
+or(busyMovement and not ownsMovement)then
+releaseApproach()
+state.Root=nil
+say("Recovery waiting for movement")
+return true
+end
+local attr=player:GetAttribute("World")
+if(world=="TimeRift"and attr~="TimeRift")or(world=="Main"and attr=="TimeRift")then
+releaseApproach()
+state.Root=nil
+say("Recovery waiting for world confirmation")
+return true
+end
+if now<state.At then
+say("Recovery in "..math.ceil(state.At-now).."s")
+return true
+end
+local r,h=currentRoot(),currentHum()
+if not r or not h or h.Health<=0 then
+releaseApproach()
+state.Root=nil
+say("Recovery waiting for character")
+return true
+end
+local spawn=world=="TimeRift"and Vector3.new(114.067284,492.25766,7009.61865)or Vector3.new(-183.870941,-484.063782,-1803.95874)
+if state.Root~=r or state.World~=world then
+state.Root,state.World,state.StreamReady,state.StreamDeadline=r,world,false,now+3.2
+state.Landed=false
+state.ResumeAt=nil
+ownsMovement=true;busyMovement=true
+task.spawn(function()
+pcall(function()player:RequestStreamAroundAsync(spawn,3)end)
+if recovery==state and state.Root==r and state.World==world then state.StreamReady=true end
+end)
+say("Recovery loading spawn")
+return true
+end
+if not state.StreamReady and now<state.StreamDeadline then return true end
+if state.Landed then
+if now<state.ResumeAt then return true end
+recovery=nil
+portalWaitAt=nil
+releaseApproach()
+say("Recovery complete; retrying purchase",C.green)
+return true
+end
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances=player.Character and{player.Character}or{}
+params.IgnoreWater=true
+params.RespectCanCollide=true
+local clearance=math.max(12,h.HipHeight+r.Size.Y/2+5)
+local y=spawn.Y+clearance
+local hit=workspace:Raycast(spawn+Vector3.new(0,60,0),Vector3.new(0,-100,0),params)
+if hit and hit.Normal.Y>0.6 and hit.Material~=Enum.Material.Water and not has(hit.Instance.Name,"lava")then
+y=math.max(y,hit.Position.Y+clearance)
+end
+if not enabled or not alive or recovery~=state or currentRoot()~=r or currentHum()~=h then return true end
+ownsMovement=true;busyMovement=true
+r.AssemblyLinearVelocity=Vector3.zero
+r.AssemblyAngularVelocity=Vector3.zero
+r.CFrame=CFrame.new(spawn.X,y,spawn.Z)
+state.Landed=true
+state.ResumeAt=now+4
+say("Recovering at spawn")
+consolePrint("[AGONY AUTO BUY ISLAND] Recovery returned to spawn:",world)
+return true
 end
 setBuy=toggle(row,function(value)
 enabled=value
-parked,completed=false,false
+completed=false
+recovery,failures,portalWaitAt=nil,0,nil
+streamAfter,nextAttempt=0,0
 wildWestExpected,wildWestConfirm=false,nil
 if value then
 approachKey,approachCount,entranceCount=nil,0,0
@@ -1592,16 +1714,22 @@ end
 nextLabel.Text="--"
 say("OFF")
 local function buyTick()
-if(not enabled or parked or completed)and not pending then return end
+if(not enabled or completed)and not pending then return end
 local now=os.clock()
 local data=readData()
 if not alive then return end
 if pending then
+if not data and now>=pending.Deadline then
+releaseApproach()
+say(enabled and"Waiting for purchase data"or"OFF / pending")
+return
+end
 if bossFighting or(flags.boss and bossPresent)or hatchTradePaused()then releaseApproach()end
 if pending.Kind=="TimeRiftUnlock"then
 local worlds=data and data.Progression.UnlockedWorlds
 if type(worlds)=="table"and worlds.TimeRift==true then
 pending=nil
+recovery,failures,portalWaitAt=nil,0,nil
 entranceCount=0
 timeRiftApproached=false
 riftEntranceRoot,riftEntranceAt=nil,-math.huge
@@ -1632,6 +1760,7 @@ end
 if data and data.Progression.UnlockedIslands[pending.Name]==true then
 local bought=pending.Name
 pending=nil
+recovery,failures,portalWaitAt=nil,0,nil
 lastBoughtName,lastBoughtAt=bought,now
 if bought=="Medieval Island"then
 wildWestExpected=data.Progression.UnlockedIslands["Wild West"]~=true
@@ -1646,7 +1775,7 @@ if not enabled then releaseApproach()end
 nextAttempt=now+7
 nextLabel.Text=bought
 say(enabled and"Purchased"or"OFF / purchased",C.green)
-if enabled and bought=="Wild West"then
+if enabled and data.Progression.World=="TimeRift"then
 local riftCatalog=getCatalog("TimeRift")
 local allOwned=riftCatalog~=nil
 for _,entry in ipairs(riftCatalog or{})do
@@ -1671,8 +1800,9 @@ say(enabled and"Awaiting server"or"OFF / pending")
 end
 return
 end
-if not enabled or parked or completed then return end
+if not enabled or completed then return end
 if not data then
+if recovery then releaseApproach();recovery.Root=nil end
 if approach and now-approach.ready>=8 then
 warn("[AGONY AUTO BUY ISLAND] Player data unavailable:",approach.name)
 halt("Player data unavailable: OFF",C.red)
@@ -1682,6 +1812,7 @@ end
 local world,balance=worldAndBalance(data)
 if not alive or not enabled then return end
 if not world then
+if recovery then releaseApproach();recovery.Root=nil end
 if approach and now-approach.ready>=8 then
 warn("[AGONY AUTO BUY ISLAND] World data unavailable:",approach.name)
 halt("World data unavailable: OFF",C.red)
@@ -1746,9 +1877,11 @@ if data.Progression.UnlockedIslands[requirement.Island]~=true then
 releaseApproach();say("Unlock Heaven first");return
 end
 if balance<requirement.Price then
+if recovery then recovery.Root=nil end
 releaseApproach();say("Need more World 1 coins");return
 end
 end
+if recoverTick(world,now)then return end
 if bossFighting or(flags.boss and bossPresent)or hatchTradePaused()
 or(busyMovement and not ownsMovement)then
 timeRiftApproached=false
@@ -1850,6 +1983,7 @@ return
 end
 nextLabel.Text="--"
 wildWestExpected,wildWestConfirm=false,nil
+recovery,failures,portalWaitAt=nil,0,nil
 completed=true
 releaseApproach()
 restoreConfirm()
@@ -1861,8 +1995,11 @@ wildWestExpected=world=="TimeRift"and target.Name=="Wild West"
 if not wildWestExpected then wildWestConfirm=nil end
 if balance<target.Price then
 wildWestConfirm=nil
+portalWaitAt=nil
+if recovery then recovery.Root=nil end
 releaseApproach();say("Need more coins");return
 end
+if recoverTick(world,now)then return end
 if wildWestExpected then
 local installed=installConfirm()
 if not alive or not enabled then return end
@@ -1880,6 +2017,7 @@ if not r or not h or h.Health<=0 then releaseApproach();say("No character");retu
 local key=world..":"..target.Name
 if approachKey~=key then
 approachKey,approachCount=key,0
+portalWaitAt=nil
 end
 local overrideStand=portalStandFor(world,target.Name,approachCount)
 if approach and(approach.name~=target.Name or approach.world~=world or approach.root~=r)then
@@ -1902,6 +2040,11 @@ streamAfter=now+3
 end
 if not approach then
 if now<streamAfter then return end
+portalWaitAt=portalWaitAt or now
+if now-portalWaitAt>=25 then
+halt("Portal not ready",C.red)
+return
+end
 if approachCount>=2 then
 halt("Portal approach failed: OFF",C.red)
 warn("[AGONY AUTO BUY ISLAND] Stopped after two approaches:",target.Name)
@@ -1931,6 +2074,7 @@ if bossFighting or(flags.boss and bossPresent)or hatchTradePaused()
 or(busyMovement and not ownsMovement)then return end
 ownsMovement=true;busyMovement=true
 approachCount=approachCount+1
+portalWaitAt=nil
 approach={name=target.Name,world=world,root=r,part=part,stand=stand,ready=os.clock()+(world=="TimeRift"and 1.5 or 0.8)}
 if world=="TimeRift"then streamAfter=os.clock()+3 end
 r.AssemblyLinearVelocity=Vector3.zero
@@ -2028,19 +2172,7 @@ end
 end
 task.spawn(function()
 while alive do
-if enabled and parked and wildWestExpected and not pending then
-local ok,owned=pcall(function()
-local data=readData()
-return data and data.Progression.UnlockedIslands["Wild West"]==true
-end)
-if ok and owned and enabled and parked and wildWestExpected then
-parked=false
-wildWestExpected,wildWestConfirm=false,nil
-nextAttempt=os.clock()+7
-consolePrint("[AGONY AUTO BUY ISLAND] Wild West unlock confirmed after pause")
-end
-end
-if(enabled and not parked and not completed)or pending then
+if(enabled and not completed)or pending then
 local ok,err=pcall(buyTick)
 if not ok and alive then
 warn("[AGONY AUTO BUY ISLAND]",tostring(err))
@@ -4705,6 +4837,10 @@ do
 local row=card(pages.Egg,"Auto Delete Pet")
 local selector=rightButton(card(pages.Egg,"Delete Rarities"),"SELECT")
 local mutationSelector=rightButton(card(pages.Egg,"Delete Mutations"),"SELECT")
+local eventDelete={row=card(pages.Event,"Auto Delete Pet"),selector=rightButton(card(pages.Event,"Delete Rarities"),"SELECT"),mutationSelector=rightButton(card(pages.Event,"Delete Mutations"),"SELECT")}
+eventDelete.row.LayoutOrder=50
+eventDelete.selector.Parent.LayoutOrder=60
+eventDelete.mutationSelector.Parent.LayoutOrder=70
 local rarityNames={"Common","Rare","Epic","Legendary","Mythical","Godly"}
 local tierNames={"Normal","Golden","Diamond","Shiny"}
 local tierLabels={Normal="Normal",Golden="Gold",Diamond="Diamond",Shiny="Rainbow"}
@@ -4715,6 +4851,8 @@ local rarity,mutationSetting="",""
 local optionButtons,tierButtons
 local enabled,dirty,scheduled,pending=false,false,false,nil
 local managed,cache={},{}
+local retryAt,nextVerify,failures,lastNotice=0,0,0,-math.huge
+local eggService
 local setDelete
 local function module(name,path)
 if cache[name]then return cache[name]end
@@ -4736,6 +4874,9 @@ local cfg=catalog[egg]
 if type(ed)~="table"or type(ed.AutoDelete)~="table"or type(cfg)~="table"or type(cfg.Pets)~="table"then return nil end
 local entries=ed.AutoDelete[egg]or{}
 if type(entries)~="table"then return nil end
+for k,v in pairs(entries)do
+if type(k)~="number"or k%1~=0 or k<1 or k>#entries or type(v)~="string"then return nil end
+end
 local keys={}
 if want then
 for name in pairs(cfg.Pets)do
@@ -4768,9 +4909,35 @@ local out={}
 for _,key in ipairs(entries)do out[key]=true end
 return out
 end
+local function retry(reason,egg)
+failures=math.min(failures+1,5)
+retryAt=os.clock()+math.min(20,2^failures)
+dirty=true
+if os.clock()-lastNotice>=10 then
+lastNotice=os.clock()
+consoleWarn("[AGONY AUTO DELETE]",reason,egg or "")
+end
+return false
+end
+local function fireFilter(egg,output)
+local payload={Egg=egg,Entries=output}
+if not eggService then
+local ok,service=pcall(function()
+local comm=require(RS.Packages.Comm).ClientComm
+return comm.new(RS.RemoteServices,false,"EggService"):BuildObject()
+end)
+if ok and service and service.AutoDeleteRequested then eggService=service end
+end
+if eggService then
+return pcall(function()eggService.AutoDeleteRequested:Fire(payload)end)
+end
+local remote=getRemote({"RemoteServices","EggService","RE","AutoDeleteRequested"},"RemoteEvent")
+if not remote then return false,"REMOTE UNAVAILABLE"end
+return pcall(function()remote:FireServer(payload)end)
+end
 local function syncEgg(egg,want)
 local entries,desired=safeRead(egg,want)
-if not entries then warn("[AGONY AUTO DELETE] Data unavailable",egg);return false end
+if not entries then return retry("Data unavailable",egg)end
 if not alive then return false end
 if want~=(enabled and egg==eggSelected)then dirty=true;return false end
 local before=entrySet(entries)
@@ -4784,20 +4951,24 @@ end
 for key in pairs(desired)do
 if not seen[key]then table.insert(output,key);seen[key]=true end
 end
-if sameSet(before,seen)then managed[egg]=next(desired)and desired or nil;return true end
-local remote=getRemote({"RemoteServices","EggService","RE","AutoDeleteRequested"},"RemoteEvent")
-if not remote then warn("[AGONY AUTO DELETE] Remote unavailable");return false end
-local ok=pcall(function()remote:FireServer({Egg=egg,Entries=output})end)
-if not ok then warn("[AGONY AUTO DELETE] Request failed");return false end
-managed[egg]=next(desired)and desired or nil
+local ownership={}
+for k in pairs(previous)do if before[k]or desired[k]then ownership[k]=true end end
+if sameSet(before,seen)then
+managed[egg]=next(ownership)and ownership or nil
+failures,retryAt=0,0
+return true
+end
+local ok,err=fireFilter(egg,output)
+if not ok then eggService=nil;return retry("Request failed: "..tostring(err),egg)end
 local changed={}
 for k in pairs(before)do if not seen[k]then changed[k]=false end end
-for k in pairs(seen)do if not before[k]then changed[k]=true end end
-pending={egg=egg,changed=changed,deadline=os.clock()+5}
+for k in pairs(seen)do if not before[k]then changed[k]=true;ownership[k]=true end end
+managed[egg]=next(ownership)and ownership or nil
+pending={egg=egg,changed=changed,deadline=os.clock()+8}
 return true
 end
 local function runSync()
-if pending or not dirty or not alive then return end
+if pending or not dirty or not alive or os.clock()<retryAt then return end
 dirty=false
 for egg in pairs(managed)do
 if not enabled or egg~=eggSelected then
@@ -4814,7 +4985,7 @@ scheduled=true
 task.defer(function()
 local ok,err=pcall(runSync)
 scheduled=false
-if not ok then warn("[AGONY AUTO DELETE]",tostring(err))end
+if not ok then retry(tostring(err))end
 end)
 end
 local function redraw(names,selection,buttons,anchor,labels)
@@ -4837,6 +5008,8 @@ end
 local function paint()
 rarity=redraw(rarityNames,picked,optionButtons,selector)
 mutationSetting=redraw(tierNames,pickedTiers,tierButtons,mutationSelector,tierLabels)
+redraw(rarityNames,picked,eventDelete.optionButtons,eventDelete.selector)
+redraw(tierNames,pickedTiers,eventDelete.tierButtons,eventDelete.mutationSelector,tierLabels)
 if enabled then queueSync()end
 end
 local function choices(names,labels)
@@ -4851,13 +5024,21 @@ for _,name in ipairs(names)do if not selection[name]then all=false end end
 for _,name in ipairs(names)do selection[name]=not all or nil end
 elseif valid[value]then selection[value]=not selection[value]or nil end
 paint()
+if configStateChanged then pcall(configStateChanged)end
 end
 optionButtons=dropdown(selector,choices(rarityNames),function(v)pick(v,picked,rarityNames,ranks)end,true)
 tierButtons=dropdown(mutationSelector,choices(tierNames,tierLabels),function(v)pick(v,pickedTiers,tierNames,tiers)end,true)
-setDelete=toggle(row,function(v)
+eventDelete.optionButtons=dropdown(eventDelete.selector,choices(rarityNames),function(v)pick(v,picked,rarityNames,ranks)end,true)
+eventDelete.tierButtons=dropdown(eventDelete.mutationSelector,choices(tierNames,tierLabels),function(v)pick(v,pickedTiers,tierNames,tiers)end,true)
+local function changeDelete(v)
+if enabled==v then return end
 enabled=v
+setDelete(v)
+eventDelete.set(v)
 queueSync()
-end)
+end
+setDelete=toggle(row,changeDelete)
+eventDelete.set=toggle(eventDelete.row,changeDelete)
 settingsUI.setDeleteEnabled=setDelete
 settingsUI.getDeleteEnabled=function()return enabled end
 settingsUI.getDeleteRarity=function()return rarity end
@@ -4888,14 +5069,27 @@ local accepted=true
 for key,expected in pairs(pending.changed)do
 if(state[key]==true)~=expected then accepted=false;break end
 end
-if accepted then pending=nil end
+if accepted then
+local owned=managed[pending.egg]or{}
+for key,expected in pairs(pending.changed)do if not expected then owned[key]=nil end end
+managed[pending.egg]=next(owned)and owned or nil
+pending=nil
+failures,retryAt=0,0
+nextVerify=os.clock()+5
+dirty=true
+end
 end
 if pending and os.clock()>=pending.deadline then
-warn("[AGONY AUTO DELETE] Game did not confirm filter update",pending.egg)
+local egg=pending.egg
 pending=nil
+retry("Game did not confirm filter update; retrying",egg)
 end
 end
-if dirty and not pending and not scheduled then queueSync()end
+if os.clock()>=nextVerify then
+nextVerify=os.clock()+5
+if enabled or next(managed)then dirty=true end
+end
+if dirty and not pending and not scheduled and os.clock()>=retryAt then queueSync()end
 task.wait(0.2)
 end
 end)
@@ -4980,6 +5174,12 @@ uiDesign.bindScrollCanvas(petList,petLayout,10)
 local selectedRow=card(tradePage,"Selected Pets: 0")
 local clearSelected=rightButton(selectedRow,"CLEAR")
 local autoTradeRow=card(tradePage,"Auto Trade")
+local itemTrade={enabled=false,amount=1,desired=0,before=0,blocked=false,waitUntil=0,id="PirateVaultKey",names={PirateVaultKey="Pirate Vault Key"}}
+itemTrade.row=card(tradePage,"Auto Trade Item")
+itemTrade.item=rightButton(card(tradePage,"Trade Item"),"Pirate Vault Key")
+itemTrade.item.TextTruncate=Enum.TextTruncate.AtEnd
+itemTrade.amountButton=rounded(ui("TextBox",card(tradePage,"Trade Amount"),{Size=UDim2.fromOffset(150,30),Position=UDim2.new(1,-161,0.5,-15),BackgroundColor3=C.selected,BorderSizePixel=0,TextColor3=C.white,Text="1",PlaceholderText="1-40",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=12}),8)
+uiDesign.stroke(itemTrade.amountButton,C.red,0.55)
 local tradeState=label(tradePage,"Select rarity and recipient to start auto trade",UDim2.new(1,-10,0,30),nil,10)
 tradeState.TextColor3=C.muted
 tradeState.TextWrapped=true
@@ -4987,8 +5187,8 @@ tradeState.TextYAlignment=Enum.TextYAlignment.Center
 local petSelectRow=card(tradePage,"Select Pet")
 local petSelectButton=rightButton(petSelectRow,"CHOOSE PET")
 local acceptRow=card(tradePage,"Auto Accept Trade")
-local bagRow=card(tradePage,"Inventory Bag")
-local bagButton=rightButton(bagRow,"OPEN BAG")
+local bagRow=card(tradePage,"Inventory")
+local bagButton=rightButton(bagRow,"OPEN INVENTORY")
 for _,oldControl in ipairs({
 tradeSearch.Parent,watchSearch.Parent,searchWatch.Parent,
 watchMatches,addWatch.Parent,watchRow,watchList,
@@ -4996,12 +5196,25 @@ refreshPetsButton.Parent,petList,selectedRow
 })do
 oldControl.Visible=false
 end
-autoTradeRow.LayoutOrder=-70
-petSelectRow.LayoutOrder=-69
-chooseUser.Parent.LayoutOrder=-65
-acceptRow.LayoutOrder=-64
-bagRow.LayoutOrder=-63
-tradeState.LayoutOrder=-64
+chooseUser.Parent.LayoutOrder=-100
+autoTradeRow.LayoutOrder=-90
+acceptRow.LayoutOrder=-80
+petSelectRow.LayoutOrder=-75
+itemTrade.row.LayoutOrder=-25
+itemTrade.item.Parent.LayoutOrder=-24
+itemTrade.amountButton.Parent.LayoutOrder=-23
+tradeState.LayoutOrder=-22
+bagRow.LayoutOrder=9999
+itemTrade.header=function(order,title,description)
+local section=ui("Frame",tradePage,{Size=UDim2.new(1,-5,0,46),BackgroundTransparency=1,LayoutOrder=order})
+local heading=label(section,title,UDim2.new(1,-14,0,18),UDim2.fromOffset(7,7),12)
+heading.TextColor3=C.red
+local detail=label(section,description,UDim2.new(1,-14,0,17),UDim2.fromOffset(7,25),10)
+detail.TextColor3=C.muted
+end
+itemTrade.header(-70,"PET TRADING","Choose rarities and minimum amounts.")
+itemTrade.header(-30,"ITEM TRADING","Pirate Vault Key only. Trade Amount is a maximum.")
+ui("Frame",tradePage,{Size=UDim2.new(1,-5,0,12),BackgroundTransparency=1,LayoutOrder=9998})
 tradeState.Size=UDim2.new(1,-6,0,35)
 tradeState.Visible=false
 petSelectRow.Visible=false
@@ -5013,10 +5226,10 @@ local draining={}
 local readyRarities={}
 local preparingTradePets=false
 local rarityButton=rightButton(card(tradePage,"Trade Rarity"),"Secret")
-rarityButton.Parent.LayoutOrder=-69
+rarityButton.Parent.LayoutOrder=-60
 local rarityHint=label(tradePage,"Secret: any amount | Mythic/Godly: custom threshold",UDim2.new(1,-10,0,20),nil,10)
 rarityHint.TextColor3=C.muted
-rarityHint.LayoutOrder=-66
+rarityHint.Visible=false
 local selectedUserId=nil
 local selectedPets={}
 local watchedPetNames={}
@@ -5072,10 +5285,10 @@ thresholdButtons[rarity].Text=tostring(value)
 draining={};readyRarities={}
 preparingTradePets=false
 end
-for index,rarity in ipairs({"Mythic","Godly"})do
+for index,rarity in ipairs({"Godly","Mythic"})do
 local labelText=rarity.." Trade Amount"
 local row=card(tradePage,labelText)
-row.LayoutOrder=-69+index
+row.LayoutOrder=-60+index*10
 local anchor=rightButton(row,tostring(thresholds[rarity]))
 thresholdButtons[rarity]=anchor
 local options={}
@@ -5150,6 +5363,39 @@ if ok and type(replica)=="table"and type(replica.Data)=="table"then
 return replica.Data
 end
 return nil
+end
+function itemTrade.count()
+local data=tradeData()
+local owned=data and data.Items and data.Items.Owned
+if type(owned)~="table"then return nil end
+local amount=tonumber(owned[itemTrade.id])or 0
+if amount<0 or amount~=amount or amount==math.huge then return nil end
+return math.floor(amount)
+end
+function itemTrade.setItem(value)
+if sessionArmed or incomingActive or incomingPending~=nil or itemTrade.enabled then return false end
+if type(value)~="string"or not itemTrade.names[value]then return false end
+itemTrade.id=value
+itemTrade.item.Text=itemTrade.names[value]
+itemTrade.desired,itemTrade.before,itemTrade.waitUntil=0,0,0
+if configStateChanged then pcall(configStateChanged)end
+return true
+end
+itemTrade.item.Active=false
+itemTrade.item.AutoButtonColor=false
+function itemTrade.setAmount(value)
+value=tonumber(value)
+if sessionArmed or incomingActive or incomingPending~=nil or not value or value~=value or value<1 or value>40 or value~=math.floor(value)then return false end
+itemTrade.amount=value
+itemTrade.amountButton.Text=tostring(value)
+if configStateChanged then pcall(configStateChanged)end
+return true
+end
+on(itemTrade.amountButton.FocusLost,function()
+if not itemTrade.setAmount(itemTrade.amountButton.Text)then itemTrade.amountButton.Text=tostring(itemTrade.amount)end
+end)
+function itemTrade.quantity(owned,limit)
+return math.max(0,math.min(math.floor(tonumber(owned)or 0),math.floor(tonumber(limit)or 1)))
 end
 local function ownedPets()
 local data=tradeData()
@@ -5688,12 +5934,25 @@ lastTradeClosedAt=os.clock()
 sessionFinished=true
 sessionArmed=false
 sessionSucceeded=isError~=true and msg=="Trade completed automatically"
+if itemTrade.enabled and isError and sentOffer then itemTrade.blocked=true end
+if itemTrade.enabled and isError then consoleWarn("[AGONY ITEM TRADE]",tostring(msg))end
 if msg then
 tradeStatus(msg..(autoEnabled and"; watching next pet"or""),
 isError and C.red or C.green)
 end
 end
+function itemTrade.matches(data)
+if type(data)~="table"or type(data.Refs)~="table"or tonumber(data.Tokens or 0)~=0 then return false end
+if data.PetIds~=nil and(type(data.PetIds)~="table"or next(data.PetIds)~=nil)then return false end
+local count=0
+for _,ref in pairs(data.Refs)do
+if type(ref)~="table"or ref.TypeName~="Item"or ref.Key~=itemTrade.id or tonumber(ref.Amount)~=itemTrade.desired then return false end
+count+=1
+end
+return count==1 and itemTrade.desired>0
+end
 local function ownServerOfferMatches(data)
+if itemTrade.enabled then return itemTrade.matches(data)end
 if type(data)~="table"or not samePets(data.PetIds or{},desiredIds or{})then
 return false
 end
@@ -5727,6 +5986,12 @@ return false,"Unexpected trade currency"
 end
 if not receivedOffer then
 return false,"Waiting for server-confirmed offer"
+end
+if itemTrade.enabled then
+local amount=itemTrade.count()
+if amount==nil then return false,"Inventory not available"end
+if amount<itemTrade.desired then return false,"Selected item no longer available"end
+return itemTrade.desired>0 and not itemTrade.blocked,"Item offer not verified"
 end
 local ctrl=controller()
 if ctrl and type(ctrl.GetOfferedPets)=="function"then
@@ -6023,7 +6288,11 @@ stopTrade("Unexpected trade partner; Auto Trade stopped",true)
 end
 elseif kind=="OfferRejected"then
 if sessionActive and tonumber(data.UserId)==player.UserId then
-stopTrade("Pet offer rejected by game server",true)
+if itemTrade.enabled then
+itemTrade.blocked=true
+consoleWarn("[AGONY ITEM TRADE]","Key offer rejected; amount:",itemTrade.desired,"Reason:",tostring(data.Reason or data.Error or data.Message or "Unknown"),"Item offer rejected using Key format")
+end
+stopTrade(itemTrade.enabled and"Item offer rejected by game server"or"Pet offer rejected by game server",true)
 end
 elseif kind=="Offer"then
 if not sessionActive then return end
@@ -6044,12 +6313,13 @@ end
 readyAfter=math.max(readyAfter,os.clock()+(waitTime or 1.5))
 if tonumber(data.UserId)==player.UserId then
 if not ownServerOfferMatches(data)then
-stopTrade("Server offer differs from selected pets; stopped",true)
+if itemTrade.enabled then itemTrade.blocked=true end
+stopTrade("Server offer differs from selected goods; stopped",true)
 return
 end
 lastRevision=tonumber(data.Revision)or lastRevision
 receivedOffer=true
-tradeStatus("Exact pet offer verified; awaiting Ready",C.green)
+tradeStatus(itemTrade.enabled and "Exact key offer verified; awaiting Ready"or"Exact pet offer verified; awaiting Ready",C.green)
 end
 elseif kind=="Lock"then
 if sessionActive and tonumber(data.UserId)==player.UserId then
@@ -6225,6 +6495,19 @@ or("Auto Unlock failed: "..tostring(err)),sent and C.muted or C.red)
 return sent
 end
 freshOfferIds=function(ignoreRetryCooldown)
+if itemTrade.enabled then
+preparingTradePets=false
+if itemTrade.blocked then return{},"Item trade paused; verify Trade History and re-enable"end
+local amount=itemTrade.count()
+if amount==nil then return nil,"Waiting for item inventory"end
+if itemTrade.waitUntil>0 then
+if amount<=itemTrade.before-itemTrade.desired then itemTrade.waitUntil=0;itemTrade.desired=0
+elseif os.clock()>=itemTrade.waitUntil then itemTrade.blocked=true;return{},"Item inventory not synchronized; check Trade History"
+else return{},"Waiting for confirmed item inventory change"end
+end
+if amount<1 then return{},"Waiting for Pirate Vault Key"end
+return {itemTrade.id},tostring(itemTrade.quantity(amount,itemTrade.amount)).."x Pirate Vault Key ready"
+end
 local pets,data=ownedPets()
 if not pets then
 preparingTradePets=false
@@ -6334,8 +6617,13 @@ return ok,ok and"REQUEST SENT"or"REQUEST FAILED"
 end
 local function sendSelectedOffer(ids,revision)
 local refs={}
+if itemTrade.enabled then
+if #ids~=1 or ids[1]~=itemTrade.id or itemTrade.desired<1 then return false end
+refs[1]={TypeName="Item",Key=itemTrade.id,Amount=itemTrade.desired}
+else
 for _,id in ipairs(ids)do
 table.insert(refs,{TypeName="Pet",Uid=id,Amount=1})
+end
 end
 local event=tradeRemote("TradeRequested")
 if not event then return false end
@@ -6396,15 +6684,22 @@ stopTrade("Another player is in the trade; stopped",true)
 return
 end
 end
-if sessionActive and not sentOffer then
-local pets,data=ownedPets()
+if sessionActive and not sentOffer and(not itemTrade.enabled or(type(snapshot)=="table"and tonumber(snapshot.PartnerUserId)==currentTarget and snapshot.View=="Build"and snapshot.TradingEnabled==true and snapshot.SelectedOfferCount~=nil and snapshot.YourEmpty~=nil and snapshot.Tokens~=nil))then
 local ids=desiredIds or{}
-local valid=pets~=nil and#ids>0
+local valid=false
+if itemTrade.enabled then
+local count=itemTrade.count()
+valid=count~=nil and count>=itemTrade.desired and itemTrade.desired>0 and #ids==1 and ids[1]==itemTrade.id
+if not ownIncomingOfferIsEmpty(snapshot)then stopTrade("Existing offer not empty; item trade stopped",true);itemTrade.blocked=true;return end
+else
+local pets,data=ownedPets()
+valid=pets~=nil and#ids>0
 if valid then
 for _,id in ipairs(ids)do
 if not availablePet(id,pets.Owned[id],pets,data)then
 valid=false
 break
+end
 end
 end
 end
@@ -6414,9 +6709,10 @@ return
 end
 if sendSelectedOffer(ids,1)then
 sentOffer=true
-tradeStatus("Pet offer sent; awaiting server verification",C.muted)
+tradeStatus(itemTrade.enabled and "Key offer sent; awaiting server verification"or"Pet offer sent; awaiting server verification",C.muted)
 else
-stopTrade("Could not send pet offer",true)
+if itemTrade.enabled then itemTrade.blocked=true end
+stopTrade("Could not send offer",true)
 return
 end
 end
@@ -6475,6 +6771,11 @@ end
 end
 end
 local elapsed=os.clock()-requestSentAt
+if itemTrade.enabled and sessionActive and not sentOffer and elapsed>30 then
+itemTrade.blocked=true
+stopTrade("Item trade state not ready; stopped safely",true)
+return
+end
 if not sessionActive and elapsed>18 then
 stopTrade("Recipient has not accepted yet; retrying soon",true)
 return
@@ -6514,6 +6815,13 @@ end
 local lastMessage=""
 while active()do
 local nextMessage=nil
+if itemTrade.enabled and itemTrade.blocked then
+consoleWarn("[AGONY ITEM TRADE]","Stopped: rejected, uncertain offer, or inventory mismatch. Check Trade History before re-enabling.")
+itemTrade.toggle(false)
+tradeState.Visible=true
+tradeStatus("Item trade stopped; check Trade History / console before re-enabling",C.red)
+return
+end
 if not sessionArmed then preparingTradePets=false end
 if incomingActive or incomingPending~=nil then
 nextMessage="Auto Accept is handling incoming trade"
@@ -6521,7 +6829,7 @@ elseif os.clock()<targetBusyUntil then
 nextMessage="Recipient busy; waiting to retry (Auto Trade stays ON)"
 elseif os.clock()-lastTradeClosedAt<2 then
 nextMessage="Waiting for previous trade session to close"
-elseif not selectedUserId then
+elseif not selectedUserId or selectedUserId==player.UserId then
 nextMessage="Choose a trade target; Auto Trade remains ON"
 elseif not Players:GetPlayerByUserId(selectedUserId)then
 nextMessage="Waiting for selected player to join this server"
@@ -6544,6 +6852,10 @@ nextMessage="Current trade not ready; waiting for it to close"
 else
 currentTarget=selectedUserId
 desiredIds=ids
+if itemTrade.enabled then
+itemTrade.before=itemTrade.count()or 0
+itemTrade.desired=itemTrade.quantity(itemTrade.before,itemTrade.amount)
+end
 local offeredRarities={}
 local owned=ownedPets()
 if owned then
@@ -6559,7 +6871,7 @@ pcall(settingsUI.nativeAutoStop,true)
 end
 local now=os.clock()
 for _,id in ipairs(ids)do attemptedIds[id]=now+5 end
-tradeStatus("Detected "..#ids.." "..rarityKey.."; trading, hatch paused",C.green)
+tradeStatus(itemTrade.enabled and("Offering up to "..itemTrade.desired.."x Pirate Vault Key; hatch paused")or("Detected "..#ids.." "..rarityKey.."; trading, hatch paused"),C.green)
 local jobOk,jobErr=pcall(runAutoTrade,generation,joinExisting)
 tradePaused=false
 if not jobOk then
@@ -6569,6 +6881,7 @@ end
 sessionArmed=false
 if not active()then return end
 if sessionSucceeded then
+if itemTrade.enabled then itemTrade.waitUntil=os.clock()+20 end
 for key in pairs(offeredRarities)do draining[key]=nil end
 local nowFinished=os.clock()
 for _,id in ipairs(ids)do
@@ -6593,7 +6906,12 @@ task.wait(0.35)
 end
 end
 autoToggle=toggle(autoTradeRow,function(enabled)
+if enabled and itemTrade.enabled then
+if sessionArmed or incomingActive or incomingPending~=nil then error("Finish current trade before changing mode")end
+itemTrade.toggle(false)
+end
 if not enabled then
+if itemTrade.enabled then return end
 autoEnabled=false
 draining={};readyRarities={}
 preparingTradePets=false
@@ -6609,13 +6927,43 @@ local generation=tradeGeneration
 tradeStatus("Auto Trade ON: "..rarityKey.." pets",C.green)
 task.spawn(continuousTradeWatch,generation)
 end)
+itemTrade.toggle=toggle(itemTrade.row,function(enabled)
+if not enabled then
+if not itemTrade.enabled then return end
+itemTrade.enabled=false
+itemTrade.blocked=false
+itemTrade.waitUntil=0
+autoEnabled=false
+preparingTradePets=false
+tradePaused=false
+tradeGeneration+=1
+sessionArmed=false
+sessionFinished=true
+tradeState.Visible=false
+return
+end
+if sessionArmed or incomingActive or incomingPending~=nil then error("Finish current trade before changing mode")end
+if autoEnabled then autoToggle(false)end
+itemTrade.enabled=true
+itemTrade.blocked=false
+itemTrade.waitUntil=0
+itemTrade.desired=0
+autoEnabled=true
+tradeGeneration+=1
+tradeState.Visible=true
+tradeStatus("Auto Trade Item: "..itemTrade.names[itemTrade.id],C.green)
+task.spawn(continuousTradeWatch,tradeGeneration)
+end)
 settingsUI.getTradeConfig=function()
 return{
 TargetUserId=selectedUserId,
 TargetUsername=chooseUser.Text,
 Rarity=rarityKey,
 Thresholds={Mythic=thresholds.Mythic,Godly=thresholds.Godly},
-AutoTrade=autoEnabled,
+AutoTrade=autoEnabled and not itemTrade.enabled,
+AutoTradeItem=autoEnabled and itemTrade.enabled,
+ItemTradeAmount=itemTrade.amount,
+ItemTradeId=itemTrade.id,
 AutoAcceptTrade=autoAcceptEnabled
 }
 end
@@ -6625,8 +6973,11 @@ if sessionArmed or incomingActive then
 tradeStatus("Current trade active; apply config after it ends",C.red)
 return
 end
+itemTrade.toggle(false)
 autoToggle(false)
 autoAcceptToggle(false)
+itemTrade.setItem(type(data.ItemTradeId)=="string"and itemTrade.names[data.ItemTradeId]and data.ItemTradeId or"PirateVaultKey")
+if not itemTrade.setAmount(data.ItemTradeAmount)then itemTrade.setAmount(1)end
 setTradeRarity(type(data.Rarity)=="string"and data.Rarity or"Secret")
 local amounts=type(data.Thresholds)=="table"and data.Thresholds or{}
 setThreshold("Mythic",amounts.Mythic or 50)
@@ -6644,9 +6995,13 @@ else
 chooseUser.Text="SELECT USER"
 end
 if data.AutoAcceptTrade==true then pcall(autoAcceptToggle,true)end
-if data.AutoTrade==true then pcall(autoToggle,true)end
+if data.AutoTradeItem==true then pcall(itemTrade.toggle,true)
+elseif data.AutoTrade==true then pcall(autoToggle,true)end
 end
 settingsUI.tradeShutdown=function()
+itemTrade.enabled=false
+itemTrade.blocked=false
+itemTrade.waitUntil=0
 autoAcceptEnabled=false
 resetIncoming()
 autoEnabled=false
@@ -6661,7 +7016,7 @@ tradeUpdateConnection=nil
 end
 end
 on(tabs.Trade.MouseButton1Click,function()
-tradeStatus("Auto Trade "..(autoEnabled and"ON: "or"OFF: ")..rarityKey,C.muted)
+tradeStatus(itemTrade.enabled and("Auto Trade Item ON: "..itemTrade.amount.."x "..itemTrade.names[itemTrade.id])or("Auto Trade "..(autoEnabled and"ON: "or"OFF: ")..rarityKey),C.muted)
 end)
 end
 setupTrade()
@@ -7073,8 +7428,32 @@ end
 setupAutoShrine()
 do
 (function()
-local row=card(pages.Farm,"Auto Treasure")
-row.LayoutOrder=8
+local row=card(pages.Games,"Auto Treasure")
+row.LayoutOrder=10
+settingsUI.treasureQuantityButton=rightButton(card(pages.Games,"Treasure Quantity"),"25x Maps")
+settingsUI.treasureQuantityButton.Parent.LayoutOrder=20
+settingsUI.normalizeTreasureQuantity=function(value)
+local count=tonumber(value)
+return count==1 and 1 or(count==10 and 10 or 25)
+end
+settingsUI.selectTreasureAmount=function(value,owned,supported)
+local limit=settingsUI.normalizeTreasureQuantity(value)
+local available=math.max(0,math.floor(tonumber(owned)or 0))
+local selected=0
+for _,raw in ipairs(type(supported)=="table"and supported or{1})do
+local count=tonumber(raw)
+if (count==1 or count==10 or count==25)and count<=limit and count<=available and count>selected then selected=count end
+end
+return selected
+end
+settingsUI.setTreasureQuantity=function(value)
+local count=settingsUI.normalizeTreasureQuantity(value)
+settingsUI.treasureQuantityPreference=count
+settingsUI.treasureQuantityButton.Text=tostring(count).."x Maps"
+if configStateChanged then configStateChanged()end
+end
+settingsUI.setTreasureQuantity(25)
+dropdown(settingsUI.treasureQuantityButton,{{label="1x Maps",value=1},{label="10x Maps",value=10},{label="25x Maps",value=25}},settingsUI.setTreasureQuantity)
 local enabled,ownedMovement,ownDig=false,false,false
 local cfg,controller,dc,menu,inputController
 local nextMap,nextAction,nextTravel=0,0,0
@@ -7083,9 +7462,45 @@ local chestAt,returning,mapPendingUntil=nil,false,0
 local chestSeen,lastDigAction,completedMap,completedUntil=false,0,nil,0
 local digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
 local pendingChestPoint,pendingChestAt=nil,0
+local nextWalkRecovery,walkAttempts=0,0
+local walkDirection,walkRejected,walkRouteWarned=1,{},false
+local beginTapCount,beginTapReadyAt=0,0
+local walkWarningPending,nextWarningScan=false,0
+local seenWalkWarnings=setmetatable({},{__mode="k"})
+local function scanWalkWarning(now)
+if now<nextWarningScan then return end
+nextWarningScan=now+0.35
+local visibleWarnings={}
+for _,obj in ipairs(pg:GetDescendants())do
+if obj:IsA("TextLabel")or obj:IsA("TextButton")then
+local raw=obj.Text
+local normalized=string.lower(string.gsub(raw,"<[^>]*>","")):gsub("%s+"," ")
+if string.match(normalized,"^%s*walk up to the x to dig[%.!]?%s*$")or string.match(normalized,"^%s*walk up to the x to dig[%.!]?%s*%(%d+x%)%s*$")then
+local visible=true
+local parent=obj
+while parent and parent~=pg do
+if(parent:IsA("GuiObject")and not parent.Visible)or(parent:IsA("LayerCollector")and not parent.Enabled)or(parent:IsA("CanvasGroup")and parent.GroupTransparency>=0.99)then visible=false;break end
+parent=parent.Parent
+end
+if visible and obj.TextTransparency<0.99 then
+visibleWarnings[obj]=raw
+if seenWalkWarnings[obj]~=raw then walkWarningPending=true;nextWalkRecovery=0 end
+end
+end
+end
+end
+for obj in pairs(seenWalkWarnings)do
+if not visibleWarnings[obj]then seenWalkWarnings[obj]=nil end
+end
+for obj,raw in pairs(visibleWarnings)do seenWalkWarnings[obj]=raw end
+end
+local pcFocused=true
+local backgroundRetryAt,backgroundPendingAt,backgroundAcceptedBefore,backgroundMisses=0,0,0,0
+local mouseInputSerial,mouseAcceptedSerial,beginInputFailures=0,0,0
 local returnStarted=0
 local lastClickError=nil
 local modules={}
+local watch={tickAt=0,worker=nil,token=0,mapCall=nil,mapCallAt=0,mapWarnAt=0,mapDone=false,phase=nil,phaseAt=0,syncRetryAt=0,chestRetryAt=0,chestRetryPoint=nil,resumeDig=false,landingKey=nil,landingAt=0,landingStreamAt=0,roundAt=0,roundGui=nil,roundCenter=nil,roundWidth=nil,roundLives=nil,mobileStartAt=0,forceLanding=false}
 local frameTime=1/60
 local hitWaitSince,frameSerial,lastHitFrame=0,0,-1
 local lastFrameAt=0
@@ -7115,7 +7530,8 @@ end)
 local mobileTouches={}
 local lastManualTouch=-math.huge
 local autoTouchPoint,autoTouchUntil=nil,0
-local touchFault=false
+local touchFault=nil
+local touchRetryAt,touchFailures=0,0
 local treasureTouchId=938513
 local mobileCursorHidden=false
 local function treasureIsMobile()
@@ -7146,8 +7562,11 @@ return (Vector2.new(pos.X,pos.Y)-autoTouchPoint).Magnitude<=3
 end
 on(UIS.TouchStarted,function(input)
 if ownTouch(input)then return end
-mobileTouches[input]=true
+mobileTouches[input]=os.clock()
 lastManualTouch=os.clock()
+end)
+on(UIS.TouchMoved,function(input)
+if mobileTouches[input]then mobileTouches[input]=os.clock();lastManualTouch=os.clock()end
 end)
 on(UIS.TouchEnded,function(input)
 if mobileTouches[input]then
@@ -7156,18 +7575,77 @@ lastManualTouch=os.clock()
 end
 end)
 on(UIS.WindowFocusReleased,function()
+pcFocused=false
+backgroundRetryAt,backgroundPendingAt,backgroundMisses=0,0,0
 table.clear(mobileTouches)
 lastManualTouch=os.clock()
 end)
+on(UIS.WindowFocused,function()
+pcFocused=true
+backgroundRetryAt,backgroundPendingAt,backgroundMisses=0,0,0
+table.clear(mobileTouches)
+lastManualTouch=os.clock()
+touchRetryAt=0
+end)
+on(UIS.InputBegan,function(input,processed)
+if input.UserInputType==Enum.UserInputType.MouseButton1 then
+mouseInputSerial=mouseInputSerial+1
+if not processed then mouseAcceptedSerial=mouseInputSerial end
+end
+end)
+local function clearStaleTouches(now)
+local active
+if next(mobileTouches)then
+local ok,touches=pcall(function()return UIS:GetTouches()end)
+if ok and type(touches)=="table"then
+active={}
+for _,input in ipairs(touches)do active[input]=true end
+end
+for input,seenAt in pairs(mobileTouches)do
+local readable,state=pcall(function()return input.UserInputState end)
+if not readable or state==Enum.UserInputState.End or state==Enum.UserInputState.Cancel or(active and not active[input])or(not active and now-seenAt>30)then
+mobileTouches[input]=nil
+end
+end
+end
+return next(mobileTouches)~=nil
+end
+local function recoverTouch(now)
+if not touchFault then return true end
+if now<touchRetryAt then return false end
+local ok,vim=pcall(game.GetService,game,"VirtualInputManager")
+local point=touchFault
+autoTouchPoint,autoTouchUntil=point,now+math.max(0.5,math.min(frameTime*4,2))
+local released=ok and vim and pcall(function()vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)end)
+if not released and ok and vim and touchFailures>=2 then
+released=pcall(function()vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.Cancel.Value,point.X,point.Y)end)
+end
+if not released then
+local listed,touches=pcall(function()return UIS:GetTouches()end)
+if listed and type(touches)=="table"then
+released=true
+for _,input in ipairs(touches)do
+local pos=input.Position
+if(Vector2.new(pos.X,pos.Y)-point).Magnitude<=4 then released=false;break end
+end
+end
+end
+if not released then
+touchFailures=math.min(touchFailures+1,5)
+touchRetryAt=now+math.min(8,0.5*2^touchFailures)
+return false
+end
+touchFault=nil
+touchRetryAt,touchFailures=0,0
+return true
+end
 local function mobilePause()
 if not treasureIsMobile() then return nil end
-if touchFault then return "TOUCH INPUT ERROR - REJOIN"end
+local now=os.clock()
 if UIS:GetFocusedTextBox()then return "WAITING FOR TEXT INPUT"end
 if screen.Enabled and window.Visible then return "CLOSE HUB TO DIG"end
-for input in pairs(mobileTouches)do
-if input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel then mobileTouches[input]=nil end
-end
-if next(mobileTouches)or os.clock()-lastManualTouch<0.35 then return "WAITING FOR PLAYER INPUT"end
+if clearStaleTouches(now)or now-lastManualTouch<0.35 then return "WAITING FOR PLAYER INPUT"end
+if not recoverTouch(now)or now<touchRetryAt then return "TOUCH INPUT RECOVERING"end
 return nil
 end
 local lastSafeTouchIndex=1
@@ -7187,12 +7665,12 @@ while parent and parent~=pg do
 if(parent:IsA("GuiObject")and not parent.Visible)or(parent:IsA("LayerCollector")and not parent.Enabled)then visible=false;break end
 parent=parent.Parent
 end
-if visible and(obj:IsA("GuiButton")or obj:IsA("TextBox")or obj:IsA("ScrollingFrame")or obj.Active or obj.BackgroundTransparency<0.95 or obj:IsA("TextLabel")or obj:IsA("ImageLabel"))then return false end
+if visible and(obj:IsA("GuiButton")or obj:IsA("TextBox")or obj:IsA("ScrollingFrame")or obj.Active or obj.BackgroundTransparency<0.95)then return false end
 end
 end
 return true
 end
-local candidates={{0.50,0.36},{0.42,0.36},{0.58,0.36},{0.50,0.48},{0.42,0.48},{0.58,0.48},{0.33,0.42},{0.67,0.42},{0.30,0.33},{0.70,0.33}}
+local candidates={{0.50,0.36},{0.42,0.36},{0.58,0.36},{0.50,0.48},{0.42,0.48},{0.58,0.48},{0.33,0.42},{0.67,0.42},{0.30,0.33},{0.70,0.33},{0.22,0.32},{0.78,0.32},{0.25,0.48},{0.75,0.48},{0.50,0.25},{0.35,0.25},{0.65,0.25},{0.50,0.58},{0.38,0.58},{0.62,0.58}}
 for offsetIndex=0,#candidates-1 do
 local index=(lastSafeTouchIndex-1+offsetIndex)%#candidates+1
 local xy=candidates[index]
@@ -7223,19 +7701,52 @@ autoTouchPoint,autoTouchUntil=point,os.clock()+math.max(0.3,math.min(frameTime*3
 local began,err=pcall(function()
 vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.Begin.Value,point.X,point.Y)
 end)
-if not began then return false,"TOUCH INPUT UNAVAILABLE: "..tostring(err)end
+if not began then
+local released=pcall(function()vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)end)
+if not released then touchFault=point end
+touchFailures=math.min(touchFailures+1,5)
+touchRetryAt=os.clock()+math.min(8,0.5*2^touchFailures)
+return false,"TOUCH INPUT UNAVAILABLE: "..tostring(err)
+end
 local ended,endErr=pcall(function()
 vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)
 end)
 if not ended then
-pcall(function()vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)end)
-touchFault=true
+local recovered=pcall(function()vim:SendTouchEvent(treasureTouchId,Enum.UserInputState.End.Value,point.X,point.Y)end)
+if not recovered then
+touchFault=point
+touchFailures=math.min(touchFailures+1,5)
+touchRetryAt=os.clock()+math.min(8,0.5*2^touchFailures)
+end
 return false,"TOUCH INPUT ERROR: "..tostring(endErr)
 end
+touchFailures=0
+touchRetryAt=0
 return true
 end
-local function nativeClick(check)
+local function deferBackgroundRetry()
+backgroundPendingAt=0
+backgroundMisses=math.min(backgroundMisses+1,5)
+backgroundRetryAt=os.clock()+math.min(8,0.5*2^backgroundMisses)
+end
+local function backgroundReady()
+if pcFocused or treasureIsMobile()then return true end
+local now=os.clock()
+if lastFrameAt==0 or now-lastFrameAt>math.max(0.2,math.min(frameTime*2,2))then return false,"BACKGROUND RENDER PAUSED"end
+if backgroundPendingAt>0 then
+if mouseAcceptedSerial>backgroundAcceptedBefore then
+backgroundPendingAt,backgroundMisses,backgroundRetryAt=0,0,0
+elseif now-backgroundPendingAt>=math.max(0.8,math.min(frameTime*3,3))then
+deferBackgroundRetry()
+end
+end
+if now<backgroundRetryAt then return false,"BACKGROUND INPUT RETRY - WAITING"end
+return true
+end
+local function nativeClick(check,preferPress)
 if treasureIsMobile() then return mobileTap(check)end
+local ready,reason=backgroundReady()
+if not ready then return false,reason end
 if UIS:GetFocusedTextBox()then return false,"TEXT INPUT ACTIVE"end
 local camera=workspace.CurrentCamera
 if not camera then return false,"CAMERA NOT READY"end
@@ -7255,6 +7766,32 @@ if obj:IsA("GuiButton")or obj:IsA("TextBox")or(obj:IsA("GuiObject")and obj.Activ
 end
 return true
 end
+if not pcFocused then
+if backgroundPendingAt>0 then return false,"BACKGROUND INPUT PENDING"end
+local point
+for _,xy in ipairs({{0.68,0.38},{0.76,0.48},{0.62,0.25},{0.4,0.3},{0.25,0.62},{0.82,0.7},{0.5,0.68}})do
+local candidate=Vector2.new(math.floor(size.X*xy[1]),math.floor(size.Y*xy[2]))
+if free(candidate)then point=candidate;break end
+end
+if not point then return false,"NO FREE CLICK AREA"end
+local ok,vim=pcall(game.GetService,game,"VirtualInputManager")
+if not ok or not vim then deferBackgroundRetry();return false,"BACKGROUND INPUT UNAVAILABLE"end
+if not enabled or not alive or UIS:GetFocusedTextBox()or(check and not check())then return false,"WAIT FOR PERFECT"end
+local acceptedBefore=mouseAcceptedSerial
+local down,err=pcall(function()vim:SendMouseButtonEvent(point.X,point.Y,0,true,game,0)end)
+if not down then deferBackgroundRetry();return false,tostring(err)end
+local up,upErr=pcall(function()vim:SendMouseButtonEvent(point.X,point.Y,0,false,game,0)end)
+if not up then
+pcall(function()vim:SendMouseButtonEvent(point.X,point.Y,0,false,game,0)end)
+deferBackgroundRetry()
+return false,tostring(upErr)
+end
+if not pcFocused then
+backgroundAcceptedBefore=acceptedBefore
+backgroundPendingAt=os.clock()
+end
+return true
+end
 local point=UIS:GetMouseLocation()
 if not free(point)then
 point=nil
@@ -7267,7 +7804,14 @@ if type(mousemoveabs)~="function"then return false,"MOVE CURSOR OFF UI"end
 local moved=pcall(mousemoveabs,math.floor(point.X),math.floor(point.Y))
 if not moved then return false,"MOUSE MOVE FAILED"end
 end
+if not pcFocused then return false,"ROBLOX WINDOW NOT FOCUSED"end
 if check and not check()then return false,"WAIT FOR PERFECT"end
+if preferPress and type(mouse1press)=="function"and type(mouse1release)=="function"then
+local ok,err=pcall(mouse1press)
+if not ok then return false,err end
+task.wait(0.035)
+return pcall(mouse1release)
+end
 if type(mouse1click)=="function"then
 local ok,err=pcall(mouse1click)
 return ok,err
@@ -7280,27 +7824,39 @@ return pcall(mouse1release)
 end
 return false,"NATIVE CLICK UNAVAILABLE"
 end
-local lastPauseReason,lastPauseLog=nil,0
+local lastPauseReason,lastPauseLog=nil,-math.huge
 local function say(s)
-if s=="CLOSE HUB TO DIG"or s=="WAITING FOR PLAYER INPUT"or s=="WAITING FOR GAME INPUT"or s=="WAITING FOR DIG BAR"or s=="NO SAFE TOUCH AREA"or s=="TOUCH INPUT ERROR - REJOIN"then
+if not enabled then return end
 local now=os.clock()
-if s~=lastPauseReason and now-lastPauseLog>=3 or now-lastPauseLog>=20 then
+if watch.phase~=s then watch.phase=s;watch.phaseAt=now end
+if s=="DIGGING"or s:find("DIGGING -",1,true)==1 then return end
+if (s~=lastPauseReason and now-lastPauseLog>=3)or now-lastPauseLog>=20 then
 lastPauseReason,lastPauseLog=s,now
 consoleWarn("[AGONY TREASURE]",s)
-end
 end
 end
 local function load(name,path)
 local record=modules[name]
 if not record then record={nextTry=0};modules[name]=record end
-if record.value then return record.value end
-if record.pending then return nil,"LOADING "..name end
+if record.value and record.object and record.object.Parent then return record.value end
+if record.value then record.value=nil;record.object=nil end
+if record.pending and ((record.object and not record.object.Parent)or(record.thread and coroutine.status(record.thread)=="dead"))then
+record={nextTry=0};modules[name]=record
+end
+if record.pending then
+if os.clock()-(record.startedAt or os.clock())>45 and os.clock()-(record.warnAt or 0)>45 then
+record.warnAt=os.clock();consoleWarn("[AGONY TREASURE]",name,"Module require still pending")
+end
+return nil,"LOADING "..name
+end
 if os.clock()<record.nextTry then return nil,record.status end
 local obj=getRemote(path,"ModuleScript")
 if not obj then record.status="WAITING FOR "..name;record.nextTry=os.clock()+1;return nil,record.status end
 record.pending=true
+record.startedAt=os.clock()
+record.object=obj
 record.status="LOADING "..name
-task.spawn(function()
+record.thread=task.spawn(function()
 local ok,v=pcall(require,obj)
 record.pending=false
 if ok and type(v)=="table"then record.value=v;record.status=nil;record.lastError=nil
@@ -7314,6 +7870,12 @@ end)
 return record.value,record.status
 end
 local function release(cancel)
+if watch.approach then
+local root,hum=currentRoot(),currentHum()
+if ownedMovement and root and hum then pcall(hum.MoveTo,hum,root.Position)end
+watch.approach=nil
+watch.approachedKey=nil
+end
 if cancel and ownDig and controller then
 local gui=pg:FindFirstChild("TreasureDig")
 if gui and gui.Enabled then pcall(controller.Cancel,controller)end
@@ -7321,21 +7883,162 @@ end
 ownDig=false
 if ownedMovement then ownedMovement=false;busyMovement=false end
 end
-local function reset()
-updateTreasureCursor()
-originWorld,originPosition=nil,nil
-pendingChestPoint,pendingChestAt=nil,0
-chestAt,returning,mapPendingUntil=nil,false,0
-returnStarted=0
-chestSeen,lastDigAction=false,0
-hitWaitSince,lastHitFrame=0,-1
+local function resetRound(key)
+watch.exact=nil
+lastDigAction,hitWaitSince,lastHitFrame=0,0,-1
 resetHitGuard()
 lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
 nextTravel,nextAction=0,0
-digMap,beginFailures,syncDeadline,syncAttempts,spotSince=nil,0,0,0,0
+digMap,beginFailures,syncDeadline,syncAttempts,spotSince=key,0,0,0,0
+nextWalkRecovery,walkAttempts=0,0
+walkDirection,walkRouteWarned=1,false
+table.clear(walkRejected)
+beginTapCount,beginTapReadyAt=0,0
+walkWarningPending,nextWarningScan=false,0
+beginInputFailures=0
+watch.syncRetryAt=0
+watch.landingKey,watch.landingAt,watch.landingStreamAt=nil,0,0
+watch.landingFailures,watch.landingReason=0,nil
+watch.approach,watch.approachedKey,watch.approachDirection,watch.approachRejected=nil,nil,1,{}
+watch.mobileStartAt,watch.forceLanding=0,false
+watch.roundAt,watch.roundGui,watch.roundCenter,watch.roundWidth,watch.roundLives=0,nil,nil,nil,nil
+ownDig=false
+end
+local function resetSameMap(key)
+local direction,rejected=walkDirection,table.clone(walkRejected)
+resetRound(key)
+walkDirection,walkRejected=direction,rejected
+end
+local function reset()
+updateTreasureCursor()
+originWorld,originPosition=nil,nil
+watch.safeGround,watch.safeReturnAt,watch.safeReturnPlan=nil,0,nil
+pendingChestPoint,pendingChestAt=nil,0
+chestAt,returning,mapPendingUntil=nil,false,0
+returnStarted=0
+chestSeen=false
+watch.chestRetryAt,watch.chestRetryPoint,watch.resumeDig=0,nil,false
+resetRound(nil)
 end
 local function blocked()
 return not alive or not enabled or bossFighting or(flags.boss and bossPresent)or hatchTradePaused()or(settingsUI.islandBuyPriority and settingsUI.islandBuyPriority())or(settingsUI.shrinePriority and settingsUI.shrinePriority())
+end
+function watch.readRound()
+local fn=controller and controller.Activate
+if type(fn)~="function"or type(debug)~="table"then return nil end
+local function valid(v)
+if type(v)~="table"or(type(v.Id)~="string"and type(v.Id)~="number")or type(v.Remaining)~="number"or type(v.Maximum)~="number"or v.Remaining<=0 or v.Remaining>v.Maximum then return false end
+local r=v.Round
+if type(r)~="table"then return false end
+for _,name in ipairs({"Epoch","Phase","Speed","Center","Width","Sequence"})do
+local n=r[name]
+if type(n)~="number"or n~=n or math.abs(n)==math.huge then return false end
+end
+return r.Speed>0 and r.Width>0 and r.Width<=1 and r.Center>=0 and r.Center<=1 and r.Phase>=0 and r.Phase<=2
+end
+if watch.roundReaderFn~=fn then watch.roundReaderFn=fn;watch.roundReaderIndex=nil;watch.roundReaderRetry=0 end
+local getter=debug.getupvalue
+local function at(index)
+if type(getter)~="function"then return nil end
+local ok,a,b=pcall(getter,fn,index)
+if not ok then return nil end
+if valid(a)then return a end
+if valid(b)then return b end
+return nil
+end
+if watch.roundReaderIndex then
+local session=at(watch.roundReaderIndex)
+if session then return session end
+watch.roundReaderIndex=nil
+end
+local clock=os.clock()
+if clock<(watch.roundReaderRetry or 0)then return nil end
+watch.roundReaderRetry=clock+0.25
+if type(debug.getupvalues)=="function"then
+local ok,values=pcall(debug.getupvalues,fn)
+if ok and type(values)=="table"then
+for index,v in pairs(values)do
+if valid(v)then
+if type(index)=="number"and at(index)then watch.roundReaderIndex=index end
+watch.roundReaderRetry=0
+return v
+end
+end
+end
+end
+if type(getter)=="function"then
+for index=1,64 do
+local session=at(index)
+if session then watch.roundReaderIndex=index;watch.roundReaderRetry=0;return session end
+end
+end
+return nil
+end
+function watch.hitWindow(position,projected,center,width,share,normal)
+if width<=0 or position<0 or position>1 or projected<0 or projected>1 then return false end
+local radius=width*(normal and 0.42 or math.clamp(share,0,1)*0.46)
+return radius>0 and math.abs(position-center)<=radius and math.abs(projected-center)<=radius
+end
+function watch.runExact(gui,root,spot,key,now,mobile)
+local dig=cfg and cfg.Dig
+local session=type(dig)=="table"and type(dig.Cursor)=="function"and watch.readRound()
+if not session then
+if watch.exact then
+local previous=watch.exact
+if previous.sentAt and now-previous.sentAt<math.max(0.85,math.min(frameTime*4,3))then return true end
+watch.exact=nil
+resetHitGuard()
+end
+return false
+end
+local r=session.Round
+local exact=watch.exact
+if not exact or exact.id~=session.Id or exact.key~=key then
+exact={id=session.Id,key=key,seq=r.Sequence,remaining=session.Remaining,progressAt=now}
+watch.exact=exact
+elseif exact.seq~=r.Sequence or exact.remaining~=session.Remaining then
+exact.seq,exact.remaining,exact.progressAt=r.Sequence,session.Remaining,now
+exact.sentAt=nil
+end
+say("DIGGING - SERVER CLOCK")
+if now-exact.progressAt>(mobile and 65 or 40)then
+say("SERVER CLOCK DIG STALLED - RESTARTING")
+pcall(controller.Cancel,controller)
+ownDig=false
+resetSameMap(key)
+nextAction=os.clock()+0.8
+return true
+end
+local retryDelay=math.max(mobile and 0.85 or 0.7,math.min(frameTime*5,3))
+if exact.sentAt and now-exact.sentAt<retryDelay then return true end
+if now<nextAction then return true end
+local minInterval=math.max(0.18,tonumber(dig.MinHitInterval)or 0.16)
+local function windowNow()
+if blocked()or not ownedMovement or not gui.Parent or not(gui.Enabled or player:GetAttribute("DiggingActive")==true)or currentRoot()~=root or not cfg.InRange(spot,root.Position)or os.clock()<nextAction then return false end
+local current=watch.readRound()
+if not current or current.Id~=exact.id or current.Round.Sequence~=exact.seq or current.Remaining~=exact.remaining then return false end
+local round=current.Round
+local t=workspace:GetServerTimeNow()
+if t<round.Epoch then return false end
+local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
+local lead=mobile and 0.018 or 0.01
+local a=dig.Cursor(round,t)
+local b=dig.Cursor(round,t+lead)
+local normal=os.clock()-exact.progressAt>=math.max(0.45,math.min(frameTime*3,1.2))
+return watch.hitWindow(a,b,round.Center,round.Width,share,normal)
+end
+if not windowNow()then return true end
+local clicked,err=nativeClick(windowNow)
+if clicked then
+local stamp=os.clock()
+exact.sentAt=stamp
+lastDigAction,hitWaitSince=stamp,stamp
+nextAction=stamp+minInterval
+elseif err~="WAIT FOR PERFECT"then
+nextAction=os.clock()+0.25
+if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
+end
+return true
 end
 local function acquire(world)
 if ownedMovement then return true end
@@ -7378,6 +8081,22 @@ local function moveDirect(root,cf)
 streamAt(cf.Position)
 return settingsUI.travel(root,cf,function()return ownedMovement and not blocked()end,false,true)
 end
+local function treasureLanding(root,hum,spot)
+local height=math.max(1,tonumber(cfg.DigHeight)or 9)
+local offset=math.min(math.max(0.5,height-0.75),math.max(6.5,hum.HipHeight+root.Size.Y/2+1.5))
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances=player.Character and{player.Character}or{}
+params.IgnoreWater=true
+params.RespectCanCollide=true
+local ground=workspace:Raycast(spot+Vector3.new(0,height,0),Vector3.new(0,-height*2,0),params)
+if ground and ground.Normal.Y>=0.55 and ground.Position.Y>=spot.Y-5 and ground.Position.Y<=spot.Y+height-1 then
+local clearance=math.max(3,hum.HipHeight+root.Size.Y/2+0.75)
+local y=math.max(spot.Y+offset,ground.Position.Y+clearance)
+if y<=spot.Y+height-0.5 then return Vector3.new(spot.X,y,spot.Z),ground.Position.Y+clearance-0.75 end
+end
+return Vector3.new(spot.X,spot.Y+offset,spot.Z),nil
+end
 local function chestPrompt(root)
 for _,part in ipairs(workspace:GetChildren())do
 if part.Name=="TreasureFx"and part:IsA("BasePart")and(part.Position-root.Position).Magnitude<=14 then
@@ -7389,7 +8108,467 @@ return false
 end
 local function mapKey(state)
 if not cfg.HasMap(state)then return nil end
-return tostring(state.Island)..":"..tostring(state.Variant)..":"..tostring(state.X)..":"..tostring(state.Y)..":"..tostring(state.Z)
+return tostring(state.Island)..":"..tostring(state.Variant)..":"..tostring(state.X)..":"..tostring(state.Y)..":"..tostring(state.Z)..":"..tostring(state.Count or 1)
+end
+local function planApproach(root,hum,spot)
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances=player.Character and{player.Character}or{}
+params.IgnoreWater=false
+params.RespectCanCollide=true
+local clearance=math.max(2,hum.HipHeight+root.Size.Y/2)
+local span=math.clamp(tonumber(cfg.DigHeight)or 9,5,18)
+local radius=math.clamp(tonumber(cfg.DigRadius)or 7,2,20)
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances=params.FilterDescendantsInstances
+overlap.RespectCanCollide=false
+local ok,parts=pcall(workspace.GetPartBoundsInBox,workspace,CFrame.new(spot),Vector3.new(80,span*2+20,80),overlap)
+if not ok then return nil,"PORTAL QUERY FAILED" end
+local portals={}
+for _,part in ipairs(parts)do
+local node=part
+while node and node~=workspace do
+local name=node.Name:lower()
+if name:find("portal",1,true)or name:find("teleport",1,true)then portals[#portals+1]=part;break end
+node=node.Parent
+end
+end
+local function groundAt(point,reference)
+local y=reference or spot.Y
+local above=reference and 3 or span
+local below=reference and 4 or span
+local hit=workspace:Raycast(Vector3.new(point.X,y+above,point.Z),Vector3.new(0,-above-below,0),params)
+if not hit or hit.Normal.Y<0.55 or hit.Material==Enum.Material.Water or(cfg.IsSea and cfg.IsSea(hit))then return nil end
+return hit.Position
+end
+local function safePoint(floor,height)
+local point=floor+Vector3.new(0,clearance,0)
+for _,part in ipairs(portals)do
+if part.Parent then
+local p=part.CFrame:PointToObjectSpace(point)
+local half=part.Size*0.5
+if math.abs(p.X)<=half.X+3 and math.abs(p.Y)<=half.Y+5 and math.abs(p.Z)<=half.Z+3 then return false end
+end
+end
+return not workspace:Raycast(floor+Vector3.new(0,0.15,0),Vector3.new(0,height or clearance+root.Size.Y/2+1,0),params)
+end
+local function stableFloor(floor,height)
+local footRadius=math.max(1,root.Size.X/2,root.Size.Z/2)
+if not safePoint(floor,height+root.Size.Y/2+0.5)then return false end
+for _,offset in ipairs({Vector3.new(footRadius,0,0),Vector3.new(-footRadius,0,0),Vector3.new(0,0,footRadius),Vector3.new(0,0,-footRadius)})do
+local edge=groundAt(floor+offset,floor.Y)
+if not edge or math.abs(edge.Y-floor.Y)>1.25 then return false end
+end
+return true
+end
+local targets={}
+local function addTarget(point)
+local floor=groundAt(point)
+if floor and cfg.InRange(spot,floor+Vector3.new(0,clearance,0))and safePoint(floor)then
+targets[#targets+1]=floor
+end
+end
+addTarget(spot)
+for i=0,7 do
+local angle=i*math.pi/4
+addTarget(spot+Vector3.new(math.cos(angle),0,math.sin(angle))*math.min(3,radius*0.5))
+end
+if #targets==0 then return nil,"NO SAFE GROUND IN RANGE" end
+local rejected=watch.approachRejected or{}
+watch.approachRejected=rejected
+local tries=watch.landingFailures or 0
+local short=tries>=2
+local distances=short and {math.max(radius+2,9),6,4,2.5}or{math.max(radius+3,12),18,24}
+local targetIndex=short and (tries-2)%#targets+1 or 1
+local center=targets[targetIndex]
+for offset=0,15 do
+local direction=((watch.approachDirection or 1)+offset-1)%16+1
+if not rejected[direction]or os.clock()>=rejected[direction]then
+local angle=(direction-1)*math.pi/8
+local flat=Vector3.new(math.cos(angle),0,math.sin(angle))
+for _,distance in ipairs(distances)do
+local previous=center
+local safe=true
+local steps=math.ceil(distance/2)
+for i=1,steps do
+local floor=groundAt(center+flat*(distance*i/steps),previous.Y)
+if not floor or math.abs(floor.Y-previous.Y)>2 or not safePoint(floor)then safe=false;break end
+local delta=floor-previous
+if workspace:Raycast(previous+Vector3.new(0,1.1,0),delta,params)or workspace:Raycast(previous+Vector3.new(0,clearance,0),delta,params)then safe=false;break end
+previous=floor
+end
+if safe then
+for _,height in ipairs({math.max(8,clearance+4.5),math.max(4,clearance+1.25)})do
+local landing=previous+Vector3.new(0,height,0)
+if (short or not cfg.InRange(spot,landing))and stableFloor(previous,height)then
+watch.approachDirection=direction%16+1
+return {direction=direction,ground=previous,landing=landing,target=center+Vector3.new(0,clearance,0),clearance=clearance,short=short}
+end
+end
+end
+end
+end
+end
+watch.approachDirection=((watch.approachDirection or 1)+3-1)%16+1
+return nil,short and "NO CLEAR SHORT APPROACH" or "NO CLEAR LONG APPROACH"
+end
+local function advanceApproach(root,hum,spot,key,now)
+local function reject(plan,reason)
+if root==currentRoot()and hum==currentHum()then hum:MoveTo(root.Position)end
+if plan then watch.approachRejected[plan.direction]=os.clock()+12 end
+watch.landingFailures=(watch.landingFailures or 0)+1
+watch.approach=nil
+watch.approachedKey=nil
+nextTravel=os.clock()+1.25
+consoleWarn("[AGONY TREASURE]","Approach retry:",reason)
+return false
+end
+local function active()
+if blocked()or not ownedMovement or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 then return false end
+local gui=pg:FindFirstChild("TreasureDig")
+if(gui and gui.Enabled)or player:GetAttribute("DiggingActive")==true then return false end
+local ok,replica=pcall(dc.GetReplica,dc)
+return ok and replica and replica.Data and mapKey(replica.Data.TreasureHunt)==key
+end
+if not active()then return false end
+if mobilePause()then
+if watch.approach then return reject(watch.approach,"input paused")end
+return false
+end
+local plan=watch.approach
+if plan and plan.root~=root then return reject(plan,"character changed")end
+if not plan then
+if now<nextTravel then return false end
+if now-(watch.landingStreamAt or 0)>3 or watch.landingStreamAt==0 then
+watch.landingStreamAt=now
+streamAt(spot)
+end
+local reason
+plan,reason=planApproach(root,hum,spot)
+if not plan then
+watch.landingFailures=(watch.landingFailures or 0)+1
+if reason~=watch.landingReason then
+watch.landingReason=reason
+consoleWarn("[AGONY TREASURE]","Landing:",reason,"Spot:",spot,"Attempt:",watch.landingFailures)
+end
+say("WAITING FOR SAFE LANDING: "..tostring(reason))
+nextTravel=now+math.min(3,1+watch.landingFailures*0.2)
+return false
+end
+watch.landingReason=nil
+if not moveDirect(root,CFrame.new(plan.landing))then return false end
+plan.root,plan.at,plan.phase=root,os.clock(),"landing"
+plan.world=player:GetAttribute("World")
+local ok,replica=pcall(dc.GetReplica,dc)
+plan.replicaWorld=ok and replica and replica.Data and replica.Data.Progression and replica.Data.Progression.World
+watch.approach=plan
+say("LANDING NEAR TREASURE")
+return false
+end
+local function horizontal(a,b)
+return Vector3.new(a.X-b.X,0,a.Z-b.Z).Magnitude
+end
+if plan.phase=="landing"then
+local ok,replica=pcall(dc.GetReplica,dc)
+local rw=ok and replica and replica.Data and replica.Data.Progression and replica.Data.Progression.World
+local world=player:GetAttribute("World")
+if(plan.world and world and plan.world~=world)or(plan.replicaWorld and rw and plan.replicaWorld~=rw)then return reject(plan,"portal during landing")end
+if horizontal(root.Position,plan.landing)>5 then return reject(plan,"landing displaced")end
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances={player.Character}
+params.RespectCanCollide=true
+local floor=workspace:Raycast(plan.ground+Vector3.new(0,2,0),Vector3.new(0,-4,0),params)
+local validFloor=floor and floor.Normal.Y>=0.55 and floor.Material~=Enum.Material.Water and not(cfg.IsSea and cfg.IsSea(floor))and math.abs(floor.Position.Y-plan.ground.Y)<=1.25
+if not validFloor then streamAt(plan.ground);return reject(plan,"landing ground missing")end
+if root.Position.Y<plan.ground.Y-0.25 then
+if not plan.rescued and not workspace:Raycast(plan.ground+Vector3.new(0,0.15,0),Vector3.new(0,plan.landing.Y-plan.ground.Y+root.Size.Y/2+1.5,0),params)then
+plan.rescued=true
+if moveDirect(root,CFrame.new(plan.landing))then plan.at=os.clock();return false end
+end
+return reject(plan,"below landing ground")
+end
+if now-plan.at>math.max(6,math.min(frameTime*8,12))then return reject(plan,"ground not confirmed")end
+if now-plan.at<0.5 or hum.FloorMaterial==Enum.Material.Air or math.abs(root.Position.Y-(plan.ground.Y+plan.clearance))>1.75 or math.abs(root.AssemblyLinearVelocity.Y)>3 then return false end
+watch.safeGround={position=plan.ground,world=player:GetAttribute("World"),replicaWorld=plan.replicaWorld}
+plan.phase,plan.walkAt,plan.from,plan.world="walking",now,root.Position,player:GetAttribute("World")
+local ok,replica=pcall(dc.GetReplica,dc)
+plan.replicaWorld=ok and replica and replica.Data and replica.Data.Progression and replica.Data.Progression.World
+plan.limit=now+math.clamp(horizontal(root.Position,plan.target)/math.max(hum.WalkSpeed,1)*3+2,3,12)
+plan.lastMove=now
+hum:MoveTo(plan.target)
+say("WALKING TO TREASURE")
+return false
+end
+local world=player:GetAttribute("World")
+local ok,replica=pcall(dc.GetReplica,dc)
+local rw=ok and replica and replica.Data and replica.Data.Progression and replica.Data.Progression.World
+if(plan.world and world and plan.world~=world)or(plan.replicaWorld and rw and plan.replicaWorld~=rw)then return reject(plan,"portal/world changed")end
+local path=Vector3.new(plan.target.X-plan.from.X,0,plan.target.Z-plan.from.Z)
+local relative=Vector3.new(root.Position.X-plan.from.X,0,root.Position.Z-plan.from.Z)
+local progress=path.Magnitude>0.01 and math.clamp(relative:Dot(path)/path:Dot(path),0,1)or 0
+if(relative-path*progress).Magnitude>5 or root.Position.Y<math.min(plan.ground.Y,plan.target.Y-plan.clearance)-3 then return reject(plan,"walk displaced")end
+if horizontal(root.Position,plan.target)<=1.5 and cfg.InRange(spot,root.Position)and hum.FloorMaterial~=Enum.Material.Air then
+hum:MoveTo(root.Position)
+watch.approach=nil
+watch.approachedKey=key
+watch.forceLanding=false
+watch.landingStreamAt=0
+watch.landingFailures,watch.landingReason=0,nil
+spotSince=0
+nextAction=os.clock()+0.25
+return true
+end
+if now>=plan.limit then return reject(plan,"walk timed out")end
+if now-plan.lastMove>=0.6 then hum:MoveTo(plan.target);plan.lastMove=now end
+say("WALKING TO TREASURE")
+return false
+end
+local function walkRecovery(root,hum,spot,key)
+local function active()
+if blocked()or not ownedMovement or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 or mobilePause()then return false end
+local gui=pg:FindFirstChild("TreasureDig")
+if(gui and gui.Enabled)or player:GetAttribute("DiggingActive")==true then return false end
+local ok,replica=pcall(dc.GetReplica,dc)
+return ok and replica and replica.Data and mapKey(replica.Data.TreasureHunt)==key
+end
+if not active()then return false end
+local origin=root.Position
+local startWorld=player:GetAttribute("World")
+local okStart,startReplica=pcall(dc.GetReplica,dc)
+local startData=okStart and startReplica and startReplica.Data
+local startReplicaWorld=startData and startData.Progression and startData.Progression.World
+local selectedDirection,routeInvalid
+local function rejectRoute(reason)
+if selectedDirection and not routeInvalid then
+walkRejected[selectedDirection]=true
+routeInvalid=true
+nextTravel=0
+spotSince=0
+consoleWarn("[AGONY TREASURE]","Recovery route rejected:",reason,selectedDirection)
+end
+if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
+return false
+end
+local function changedWorld()
+local current=player:GetAttribute("World")
+if startWorld~=nil and current~=nil and current~=startWorld then return true end
+local ok,replica=pcall(dc.GetReplica,dc)
+local progression=ok and replica and replica.Data and replica.Data.Progression
+return startReplicaWorld~=nil and progression and progression.World~=nil and progression.World~=startReplicaWorld
+end
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances={player.Character}
+params.RespectCanCollide=true
+local floor=workspace:Raycast(origin+Vector3.new(0,1,0),Vector3.new(0,-12,0),params)
+if not floor or floor.Material==Enum.Material.Water then return false end
+local distance=math.min(12+math.max(0,walkAttempts-1)*4,24)
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances={player.Character}
+overlap.RespectCanCollide=false
+local portalParts={}
+local queryOK,nearby=pcall(function()
+return workspace:GetPartBoundsInBox(CFrame.new(spot),Vector3.new(68,28,68),overlap)
+end)
+if queryOK then
+for _,part in ipairs(nearby)do
+local node=part
+while node and node~=workspace do
+local name=node.Name:lower()
+if name:find("portal",1,true)or name:find("teleport",1,true)then
+portalParts[#portalParts+1]=part
+break
+end
+node=node.Parent
+end
+end
+end
+local function crossesPortal(point)
+for _,part in ipairs(portalParts)do
+if part.Parent then
+local p=part.CFrame:PointToObjectSpace(point)
+local half=part.Size*0.5
+if math.abs(p.X)<=half.X+3 and math.abs(p.Y)<=half.Y+5 and math.abs(p.Z)<=half.Z+3 then return true end
+end
+end
+return false
+end
+local function safeSegment(from,to)
+local displacement=to-from
+if displacement.Magnitude<=2 or workspace:Raycast(from,displacement,params)or workspace:Raycast(from-Vector3.new(0,1.5,0),displacement,params)then return false end
+local steps=math.max(5,math.ceil(displacement.Magnitude/1.5))
+for i=1,steps do
+local p=from+displacement*(i/steps)
+local ground=workspace:Raycast(p+Vector3.new(0,1,0),Vector3.new(0,-12,0),params)
+if crossesPortal(p)or not ground or ground.Material==Enum.Material.Water or ground.Normal.Y<0.6 or math.abs(ground.Position.Y-floor.Position.Y)>2 then return false end
+end
+return true
+end
+local destination
+local center=Vector3.new(spot.X,origin.Y,spot.Z)
+for offset=0,15 do
+local direction=(walkDirection+offset-1)%16+1
+if not walkRejected[direction]then
+local angle=(direction-1)*math.pi/8
+local flat=Vector3.new(math.cos(angle),0,math.sin(angle))
+for _,radius in ipairs({distance,math.max(10,distance-4),9})do
+local candidate=center+flat*radius
+if safeSegment(origin,candidate)and safeSegment(candidate,center)then destination=candidate;selectedDirection=direction;break end
+end
+end
+if destination then break end
+end
+if not destination then
+if not walkRouteWarned then consoleWarn("[AGONY TREASURE]","No safe recovery route; waiting instead of entering a portal");walkRouteWarned=true end
+nextWalkRecovery=os.clock()+4
+beginTapCount,beginTapReadyAt=0,0
+nextAction=nextWalkRecovery
+return false
+end
+walkRouteWarned=false
+walkDirection=selectedDirection%16+1
+local function checkRoute(point,from)
+if changedWorld()then return rejectRoute("world changed")end
+local pos=root.Position
+local path=Vector3.new(point.X-from.X,0,point.Z-from.Z)
+local relative=Vector3.new(pos.X-from.X,0,pos.Z-from.Z)
+local progress=path.Magnitude>0.01 and math.clamp(relative:Dot(path)/(path:Dot(path)),0,1)or 0
+if (relative-path*progress).Magnitude>6 or math.abs(pos.Y-origin.Y)>7 then return rejectRoute("unexpected displacement")end
+return true
+end
+local function walkTo(point)
+if not active()then return false end
+local from=root.Position
+if not checkRoute(point,from)then return false end
+hum:MoveTo(point)
+local limit=os.clock()+math.clamp((root.Position-point).Magnitude/math.max(hum.WalkSpeed,1)*2+0.75,1.25,7)
+repeat
+if not active()then
+if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
+return false
+end
+if not checkRoute(point,from)then return false end
+local delta=root.Position-point
+if Vector3.new(delta.X,0,delta.Z).Magnitude<=1.25 then return true end
+task.wait(0.05)
+until os.clock()>=limit
+if hum==currentHum()and root==currentRoot()then hum:MoveTo(root.Position)end
+return false
+end
+local away=walkTo(destination)
+if routeInvalid or not active()then return false end
+local outside=not cfg.InRange(spot,root.Position)
+if away and outside then
+local deadline=os.clock()+math.max(1.2,math.min(frameTime*3,3.5))
+local earliest=os.clock()+math.max(0.45,math.min(frameTime,1))
+repeat
+if not active()then return false end
+if not checkRoute(destination,origin)then return false end
+if os.clock()>=earliest and player:GetAttribute("AtTreasureSpot")~=true then break end
+task.wait(0.05)
+until os.clock()>=deadline
+end
+local back=active()and walkTo(Vector3.new(spot.X,origin.Y,spot.Z))
+if routeInvalid or not active()then return false end
+hum:MoveTo(root.Position)
+if back and cfg.InRange(spot,root.Position)then
+local deadline=os.clock()+math.max(1.2,math.min(frameTime*3,3.5))
+local earliest=os.clock()+0.25
+repeat
+if not active()then return false end
+if not checkRoute(Vector3.new(spot.X,origin.Y,spot.Z),destination)then return false end
+if os.clock()>=earliest and player:GetAttribute("AtTreasureSpot")==true then break end
+task.wait(0.05)
+until os.clock()>=deadline
+end
+return away and outside and back and cfg.InRange(spot,root.Position)
+end
+function watch.safeReturn(root,hum,world,replicaWorld,now)
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances=player.Character and{player.Character}or{}
+params.IgnoreWater=false
+params.RespectCanCollide=true
+local clearance=math.max(2,hum.HipHeight+root.Size.Y/2)
+local radius=math.max(1.25,root.Size.X/2,root.Size.Z/2)
+local function floorAt(pos,above,below)
+local hit=workspace:Raycast(pos+Vector3.new(0,above,0),Vector3.new(0,-above-below,0),params)
+if not hit or hit.Normal.Y<0.65 or hit.Material==Enum.Material.Water or(cfg.IsSea and cfg.IsSea(hit))then return nil end
+return hit.Position
+end
+local function safeFloor(pos,above,below)
+local floor=floorAt(pos,above,below)
+if not floor then return nil end
+local landingHeight=math.max(6,clearance+2)
+for _,offset in ipairs({Vector3.zero,Vector3.new(radius,0,0),Vector3.new(-radius,0,0),Vector3.new(0,0,radius),Vector3.new(0,0,-radius)})do
+local ground=floorAt(floor+offset,1.5,1.5)
+if not ground or math.abs(ground.Y-floor.Y)>0.8 then return nil end
+if workspace:Raycast(ground+Vector3.new(0,0.15,0),Vector3.new(0,landingHeight+root.Size.Y/2+1,0),params)then return nil end
+end
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances=params.FilterDescendantsInstances
+overlap.RespectCanCollide=false
+local ok,parts=pcall(workspace.GetPartBoundsInBox,workspace,CFrame.new(floor+Vector3.new(0,landingHeight/2,0)),Vector3.new(radius*2+6,landingHeight+8,radius*2+6),overlap)
+if not ok then return nil end
+for _,part in ipairs(parts)do
+local node=part
+while node and node~=workspace do
+local name=node.Name:lower()
+if name:find("portal",1,true)or name:find("teleport",1,true)then return nil end
+node=node.Parent
+end
+end
+return floor,landingHeight
+end
+local grounded=hum.FloorMaterial~=Enum.Material.Air and hum.FloorMaterial~=Enum.Material.Water and math.abs(root.AssemblyLinearVelocity.Y)<=3
+if grounded then
+local floor=safeFloor(root.Position,0.5,clearance+2.5)
+if floor and math.abs(root.Position.Y-floor.Y-clearance)<=1.75 then
+watch.safeReturnPlan=nil
+return true
+end
+end
+if watch.safeReturnPlan then
+local plan=watch.safeReturnPlan
+if plan.root~=root or plan.world~=world or(replicaWorld and plan.replicaWorld and plan.replicaWorld~=replicaWorld)or root.Position.Y<plan.floor.Y-0.25 then
+watch.safeReturnPlan=nil
+elseif now-plan.at<math.max(4,math.min(frameTime*8,10))then
+say("CONFIRMING SAFE GROUND")
+return false
+else
+watch.safeReturnPlan=nil
+end
+end
+if now<(watch.safeReturnAt or 0)then return false end
+watch.safeReturnAt=now+2
+say("FINDING SAFE GROUND")
+local anchor=watch.safeGround
+local references={}
+if anchor and(not anchor.world or anchor.world==world)and(not anchor.replicaWorld or not replicaWorld or anchor.replicaWorld==replicaWorld)then
+references[#references+1]={position=anchor.position,above=5,below=5}
+end
+references[#references+1]={position=root.Position,above=80,below=35}
+if originWorld==world and originPosition then references[#references+1]={position=originPosition.Position,above=12,below=20}end
+for _,ref in ipairs(references)do
+for _,offset in ipairs({Vector3.zero,Vector3.new(4,0,0),Vector3.new(-4,0,0),Vector3.new(0,0,4),Vector3.new(0,0,-4),Vector3.new(8,0,0),Vector3.new(-8,0,0),Vector3.new(0,0,8),Vector3.new(0,0,-8)})do
+local floor,height=safeFloor(ref.position+offset,ref.above,ref.below)
+if floor then
+if moveDirect(root,CFrame.new(floor+Vector3.new(0,height,0)))then
+watch.safeReturnPlan={root=root,world=world,replicaWorld=replicaWorld,floor=floor,at=os.clock()}
+watch.safeReturnAt=os.clock()+2
+say("CONFIRMING SAFE GROUND")
+end
+return false
+end
+end
+end
+if anchor then streamAt(anchor.position)else streamAt(root.Position)end
+say("WAITING FOR SAFE GROUND")
+return false
 end
 local function directReturn()
 if eggMode~="Egg"or not settingsUI.treasureEggStand then return false end
@@ -7404,32 +8583,53 @@ reset()
 return true
 end
 local function finish(now,state)
-completedMap=mapKey(state)
+completedMap=digMap
 completedUntil=now+3
+pendingChestPoint,pendingChestAt=nil,0
 chestAt=nil
 chestSeen=false
-ownDig=false
 returning=false
+returnStarted=0
 mapPendingUntil=0
-nextAction=0
 nextMap=0
-lastDigAction=0
+resetRound(nil)
 say("CHECKING MAPS")
 end
 local function tick()
-if blocked()then release(true);say(enabled and"PAUSED"or"OFF");return 0.4 end
-if not game:IsLoaded()or workspace:GetAttribute("IsClientLoaded")==false then say("WAITING FOR CLIENT");return 0.5 end
+if blocked()then
+if watch.approach then
+local root,hum=currentRoot(),currentHum()
+if ownedMovement and root and hum then hum:MoveTo(root.Position)end
+watch.approach=nil
+watch.approachedKey=nil
+end
+release(true)
+if enabled then
+if bossFighting or(flags.boss and bossPresent)then say("PAUSED - BOSS")
+elseif hatchTradePaused()then say("PAUSED - TRADE")
+elseif settingsUI.islandBuyPriority and settingsUI.islandBuyPriority()then say("PAUSED - ISLAND BUY")
+elseif settingsUI.shrinePriority and settingsUI.shrinePriority()then say("PAUSED - SHRINE")
+else say("PAUSED")end
+end
+return 0.4
+end
+if not game:IsLoaded()or workspace:GetAttribute("IsClientLoaded")~=true then release(false);say("WAITING FOR CLIENT");return 0.5 end
 local cfgStatus,controllerStatus,dataStatus,menuStatus
 cfg,cfgStatus=load("TREASURE CONFIG",{"Shared","Minigames","TreasureHuntConfig"})
+if not cfg then say("WAITING FOR TREASURE MODULES");return 0.5 end
+if not cfg.Enabled then release(false);reset();say("UNAVAILABLE");return 2 end
+local gui=pg:FindFirstChild("TreasureDig")
+local main=gui and gui:IsA("ScreenGui")and gui:FindFirstChild("Main")
+local canvas=main and main:FindFirstChild("CanvasGroup")
+if not(canvas and canvas:FindFirstChild("Hit")and main:FindFirstChild("Cursor"))then release(false);say("WAITING FOR NATIVE TREASURE UI");return 0.5 end
 controller,controllerStatus=load("TREASURE CONTROLLER",{"Controllers","Minigames","TreasureHuntController"})
 dc,dataStatus=load("PLAYER DATA",{"Controllers","Core","DataController"})
 menu,menuStatus=load("MENU",{"Controllers","UI","MenuController"})
 inputController=load("INPUT",{"Controllers","Core","InputController"})
-if not(cfg and controller and dc)then say(cfgStatus or controllerStatus or dataStatus or "LOADING TREASURE");return 0.5 end
-if not cfg.Enabled then release(true);reset();say("UNAVAILABLE");return 2 end
+if not(controller and dc and menu and inputController)then say("WAITING FOR TREASURE MODULES");return 0.5 end
 local dataOK,replica=pcall(dc.GetReplica,dc)
 local data=dataOK and replica and replica.Data
-if not data then say("WAITING FOR DATA");return 0.8 end
+if type(data)~="table"or type(data.Progression)~="table"or type(data.Progression.UnlockedIslands)~="table"or type(data.Items)~="table"then release(false);say("WAITING FOR DATA");return 0.8 end
 if not cfg.MapsUnlocked(data)then release(true);reset();say("UNLOCK PIRATE ISLAND");return 2 end
 local state=data.TreasureHunt
 local found=tonumber(state and state.Found)or 0
@@ -7437,7 +8637,6 @@ local now=os.clock()
 local world,replicaWorld=currentWorld(data)
 local hasMap=cfg.HasMap(state)
 local maps=tonumber(data.Items and data.Items.Owned and data.Items.Owned[cfg.MapItem])or 0
-local gui=pg:FindFirstChild("TreasureDig")
 local digging=(gui and gui:IsA("ScreenGui")and gui.Enabled)or player:GetAttribute("DiggingActive")==true
 local root,hum=currentRoot(),currentHum()
 if not root or not hum or hum.Health<=0 then release(true);say("WAITING FOR CHARACTER");return 0.5 end
@@ -7447,9 +8646,22 @@ if (increased and(ownedMovement or ownDig))or(ownDig and not hasMap and not digg
 chestAt=chestAt or now
 ownDig=false
 end
-if ownedMovement and chestPrompt(root)then chestAt=chestAt or now end
+if ownedMovement and not digging then
+local prompt,point=chestPrompt(root)
+if prompt and (point~=watch.chestRetryPoint or now>=watch.chestRetryAt)then chestAt=chestAt or now end
+end
 if chestAt then
 if not acquire(world)then return 0.1 end
+if now-chestAt>60 then
+local prompt,point=chestPrompt(root)
+watch.chestRetryPoint=prompt and point or pendingChestPoint
+watch.chestRetryAt=now+10
+consoleWarn("[AGONY TREASURE]","Chest session timed out; refreshing state")
+chestAt,chestSeen,pendingChestPoint,pendingChestAt=nil,false,nil,0
+resetRound(nil)
+nextMap=now+1
+return 0.5
+end
 if digging then say("FINISHING DIG");return 0.05 end
 local prompt,point=chestPrompt(root)
 if prompt then
@@ -7485,19 +8697,21 @@ end
 if pendingChestPoint then
 if not pendingChestPoint.Parent then
 pendingChestPoint,pendingChestAt=nil,0
-elseif now-pendingChestAt>math.max(18,frameTime*8)and not digging and not hasMap and not chestPrompt(root)then
+elseif now-pendingChestAt>math.max(18,frameTime*8)and not digging and not chestPrompt(root)then
+consoleWarn("[AGONY TREASURE]","Previous chest cleanup reference expired")
 pendingChestPoint,pendingChestAt=nil,0
 elseif now-pendingChestAt>math.max(18,frameTime*8)then
-say("CHEST CLEANUP WAITING");return 1
+consoleWarn("[AGONY TREASURE]","Expired chest reference; retrying from current replica")
+pendingChestPoint,pendingChestAt=nil,0
 else
 say("CHEST FINISHING");return 0.1
 end
 end
 if completedMap then
-if mapKey(state)==completedMap and now<completedUntil then return 0.1 end
+if hasMap and mapKey(state)==completedMap and now<completedUntil then return 0.1 end
 completedMap=nil
 end
-if returning and(hasMap or maps>0 or digging)then returning=false;returnStarted=0 end
+if returning and(hasMap or maps>0 or digging)then returning=false;returnStarted=0;watch.safeReturnPlan=nil;watch.safeReturnAt=0 end
 if returning then
 if not acquire(world)then return 0.3 end
 if eggMode=="Egg"then
@@ -7512,17 +8726,26 @@ end
 say("WAITING FOR EGG")
 return 0.15
 end
-if originPosition and(root.Position-originPosition.Position).Magnitude>12 then
-say("RETURNING")
-if not moveDirect(root,originPosition)then return 0.2 end
-end
+if not watch.safeReturn(root,hum,world,replicaWorld,now)then return 0.25 end
 release(false)
 reset()
 say("CHEST COLLECTED")
 return 0.5
 end
+if watch.mapCall and watch.mapCall.thread and coroutine.status(watch.mapCall.thread)=="dead"then watch.mapCall=nil end
+if watch.mapDone then
+watch.mapDone=false
+closeMap()
+end
 if not hasMap then
 if digging then say("FINISHING DIG");return 0.25 end
+if watch.mapCall then
+if now-watch.mapCallAt>30 and now-watch.mapWarnAt>30 then
+watch.mapWarnAt=now
+consoleWarn("[AGONY TREASURE]","Native map request still pending; waiting for completion")
+end
+say("WAITING FOR MAP RESPONSE");return 0.5
+end
 if mapPendingUntil>now then say("READING MAP");return 0.3 end
 if maps<1 then
 if originWorld then returning=true;say("NO MAPS LEFT");return 0 end
@@ -7531,26 +8754,73 @@ end
 if now>=nextMap then
 if not acquire(world)then say("WAITING FOR MOVEMENT");return 0.3 end
 if not hatchSettled(now)then say("FINISHING HATCH");return 0.3 end
+local batch=type(cfg.MapAmounts)=="table"
+local amount=settingsUI.selectTreasureAmount(settingsUI.treasureQuantityPreference,maps,cfg.MapAmounts)
+if not batch and not watch.legacyBatchWarned then
+watch.legacyBatchWarned=true
+consoleWarn("[AGONY TREASURE]","Legacy server config: only 1x maps supported. Rejoin an updated server for 10x/25x.")
+end
+if amount<1 then return 0.5 end
+local remote=batch and getRemote({"RemoteServices","TreasureHuntService","RF","UseMap"},"RemoteFunction")or nil
+if batch and not remote then say("WAITING FOR MAP REMOTE");nextMap=now+3;return 0.5 end
 nextMap=now+3
 mapPendingUntil=now+5
-say("READING MAP ("..maps.." LEFT)")
-controller:UseMap()
-if enabled and alive then closeMap()end
+say("READING "..amount.." MAPS ("..maps.." LEFT)")
+watch.mapCallAt=now
+local request={}
+watch.mapCall=request
+watch.expectedBatch=amount
+watch.batchRequestedAt=now
+watch.batchReportKey=nil
+request.thread=task.spawn(function()
+local ok,result
+if batch then
+ok,result=pcall(remote.InvokeServer,remote,amount)
+else
+ok,result=pcall(controller.UseMap,controller)
+end
+if watch.mapCall~=request then return end
+watch.mapCall=nil
+local accepted=ok and(not batch or(type(result)=="table"and not result.Error))
+watch.mapDone=accepted
+if not accepted then
+watch.expectedBatch=nil
+nextMap=os.clock()+3
+mapPendingUntil=nextMap
+consoleWarn("[AGONY TREASURE]","Map request failed:",not ok and tostring(result)or(type(result)=="table"and tostring(result.Error)or"NO RESPONSE"))
+end
+end)
 end
 return 0.4
 end
 mapPendingUntil=0
 local island=cfg.Island(state.Island)
 if not island then release(true);reset();say("UNKNOWN ISLAND");return 1 end
-if digging and not ownDig and not ownedMovement then say("MANUAL DIG ACTIVE");return 0.3 end
+if digging and not ownDig and not ownedMovement and not watch.resumeDig then say("MANUAL DIG ACTIVE");return 0.3 end
 if not acquire(world)then say("WAITING FOR MOVEMENT");return 0.3 end
+watch.resumeDig=false
 if not digging and not hatchSettled(now)then say("FINISHING HATCH");return 0.3 end
 if blocked()then release(true);return 0.3 end
 local spot=cfg.SpotOf(state)
 if not spot then say("WAITING FOR SPOT");return 0.5 end
 local key=mapKey(state)
+if watch.batchReportKey~=key and (not watch.batchRequestedAt or now-watch.batchRequestedAt>=1)then
+local actual=tonumber(state.Count)or 1
+if type(cfg.CountOf)=="function"then
+local ok,count=pcall(cfg.CountOf,state)
+if ok and type(count)=="number"then actual=count end
+end
+local expected=watch.expectedBatch
+if expected and actual~=expected then
+consoleWarn("[AGONY TREASURE]","Requested",expected,"maps; server active count:",actual,". Existing map will be completed; no discard or duplicate request.")
+else
+consoleWarn("[AGONY TREASURE]","Server active map count:",actual,"Selected:",settingsUI.treasureQuantityPreference)
+end
+watch.batchReportKey=key
+watch.expectedBatch=nil
+end
 if digMap~=key then
-digMap,beginFailures,syncDeadline,syncAttempts,spotSince=key,0,0,0,0
+resetRound(key)
 end
 local worldMatches=world==island.World and(replicaWorld==nil or replicaWorld==island.World)
 if syncDeadline>0 then
@@ -7562,24 +8832,76 @@ else
 syncDeadline=0;nextTravel=0;spotSince=0
 end
 end
-local inRange=cfg.InRange(spot,root.Position)
-if not inRange then
+if not digging and not worldMatches and beginTapCount<1 and (beginFailures>=2 or (not watch.approach and (watch.landingFailures or 0)>=4))then
+if syncAttempts>=2 then
+if watch.syncRetryAt==0 then watch.syncRetryAt=now+30 end
+if now<watch.syncRetryAt then say("WORLD NOT SYNCED");return 1 end
+syncAttempts=0
+watch.syncRetryAt=0
+nextTravel=0
 spotSince=0
-if digging then pcall(controller.Cancel,controller);ownDig=false;nextTravel=0;nextAction=0;return 0.1 end
-say("GOING TO TREASURE")
-if now>=nextTravel then
-if moveDirect(root,CFrame.new(spot+Vector3.new(0,3,0)))then nextAction=os.clock()+0.2;nextTravel=os.clock()+1.2 end
+end
+local target=island.World
+local pos
+if target=="Main"then
+pos=syncAttempts==0 and Vector3.new(-183.870941,-472.063782,-1803.95874)or Vector3.new(-65.74,508.62,7073.65)
+elseif target=="TimeRift"then
+pos=syncAttempts==0 and Vector3.new(114.067284,504.25766,7009.61865)or Vector3.new(-52.5616074,-369.991577,-1528.7002)
+end
+if pos and moveDirect(root,CFrame.new(pos))then
+watch.approach,watch.approachedKey=nil,nil
+watch.landingFailures=0
+syncAttempts=syncAttempts+1;syncDeadline=os.clock()+6;nextTravel=0;spotSince=0
+say("SYNCING WORLD")
+warn("[AGONY TREASURE] Direct dig did not start; world mismatch:",world,replicaWorld,target)
 end
 return 0.3
+end
+local inRange=cfg.InRange(spot,root.Position)
+local mobile=treasureIsMobile()
+if mobile then
+if digging or mobilePause()then
+watch.mobileStartAt=now
+elseif watch.mobileStartAt==0 then
+watch.mobileStartAt=now
+elseif worldMatches and now-watch.mobileStartAt>=60 then
+consoleWarn("[AGONY TREASURE]","Mobile start stalled; refreshing treasure approach")
+resetSameMap(key)
+watch.mobileStartAt=now
+watch.forceLanding=true
+end
+end
+local minimumY
+if not digging then local _,groundY=treasureLanding(root,hum,spot);minimumY=groundY end
+local grounded=hum.FloorMaterial~=Enum.Material.Air and hum.FloorMaterial~=Enum.Material.Water and math.abs(root.AssemblyLinearVelocity.Y)<=3
+local belowGround=not(inRange and grounded)and(root.Position.Y<spot.Y-0.75 or(minimumY and root.Position.Y<minimumY-0.75))
+if digging then
+watch.approach=nil
+watch.approachedKey=key
+watch.forceLanding=false
+if not inRange then pcall(controller.Cancel,controller);ownDig=false;nextTravel=0;nextAction=0;watch.approachedKey=nil;return 0.1 end
+elseif watch.approach or watch.approachedKey~=key or not inRange or belowGround or watch.forceLanding then
+spotSince=0
+if not watch.approach and (not inRange or belowGround or watch.forceLanding)then watch.approachedKey=nil end
+advanceApproach(root,hum,spot,key,now)
+return 0.15
 end
 if spotSince==0 then spotSince=now end
 if now<nextAction and not digging then return 0.03 end
 if digging then
+local ready,reason=backgroundReady()
+if not ready then
+lastDigAction=now;hitWaitSince=now;say(reason);return 0.25
+end
 beginFailures=0;syncAttempts=0;syncDeadline=0
+nextWalkRecovery=0
+beginTapCount,beginTapReadyAt=0,0
+walkWarningPending=false
 local paused=mobilePause()
 if paused then
 lastDigAction=now
 hitWaitSince=now
+if paused~="TOUCH INPUT RECOVERING"then watch.roundAt=now end
 say(paused)
 return 0.15
 end
@@ -7593,11 +8915,33 @@ if lastDigAction==0 then lastDigAction=now end
 if hitWaitSince==0 then hitWaitSince=now end
 local lowFPS=frameTime>1/24
 local veryLowFPS=frameTime>=0.095
+local highFPS=frameTime<=1/39.5
+local settle=math.max(0.025,math.min(0.13,frameTime*1.6))
+if watch.runExact(gui,root,spot,key,now,mobile)then return 0 end
 if hit and cursor and hit:IsA("GuiObject")and cursor:IsA("GuiObject")then
 local cursorX,centerX,widthX=cursor.Position.X.Scale,hit.Position.X.Scale,hit.Size.X.Scale
 if lastBarMotionAt==0 or cursorX~=lastBarCursor or centerX~=lastBarCenter or widthX~=lastBarWidth then
 lastBarMotionAt=now
 lastBarCursor,lastBarCenter,lastBarWidth=cursorX,centerX,widthX
+end
+if mobile then
+local lives=main:FindFirstChild("Lives")
+local count=0
+if lives then
+for _,child in ipairs(lives:GetChildren())do
+if child:IsA("GuiObject")and child.Visible and child.Name~="Template"and child.Name:sub(1,4)=="Life"then count=count+1 end
+end
+end
+if watch.roundGui~=gui or watch.roundAt==0 or watch.roundLives~=count or watch.roundCenter==nil or math.abs(centerX-watch.roundCenter)>0.001 or math.abs(widthX-watch.roundWidth)>0.001 then
+watch.roundGui,watch.roundAt,watch.roundLives,watch.roundCenter,watch.roundWidth=gui,now,count,centerX,widthX
+elseif now-watch.roundAt>(veryLowFPS and 90 or 50)then
+say("MOBILE DIG STALLED - RESTARTING")
+pcall(controller.Cancel,controller)
+ownDig=false
+resetSameMap(key)
+nextAction=os.clock()+0.8
+return 0.3
+end
 end
 local sampleAt=os.clock()
 local targetChanged=observedCenter==nil or math.abs(centerX-observedCenter)>0.0001 or math.abs(widthX-observedWidth)>0.0001
@@ -7617,18 +8961,21 @@ motion.uncertainty=priorVelocity and math.abs(velocity-priorVelocity) or math.ab
 motion.velocity=velocity
 motion.position,motion.at,motion.frame=cursorX,sampleAt,frameSerial
 end
+local minimum=math.max(0.18,tonumber(cfg.Dig and cfg.Dig.MinHitInterval)or 0.35)
 if sentCursor~=nil and frameSerial~=lastHitFrame then
 local age=sampleAt-(motion.sentAt or lastDigAction)
-if targetChanged and age>=0.12 then
+if targetChanged or math.abs(centerX-sentCenter)>0.0001 or math.abs(widthX-sentWidth)>0.0001 then
 motion.roundChanged=true
 end
-if motion.roundChanged and sampleAt-targetChangedAt>=0.13 or age>=math.max(0.8,math.min(frameTime*2,3)) and math.abs(cursorX-sentCursor)>0.0001 then
+local acknowledged=motion.roundChanged and age>=minimum and sampleAt-targetChangedAt>=settle
+local retry=age>=math.max(0.85,math.min(frameTime*4,3))and math.abs(cursorX-sentCursor)>0.0001
+if acknowledged or retry then
 sentCursor,sentCenter,sentWidth=nil,nil,nil
 motion.roundChanged=false
 end
 end
 local fastHit=treasureIsMobile()or lowFPS
-local allowNormal=fastHit or sampleAt-hitWaitSince>=0.6
+local allowNormal=(not highFPS and fastHit)or sampleAt-hitWaitSince>=0.45
 local function smartWindow(position,center,width,age,velocity,uncertainty,reliable,mobile,dt,normal,share)
 if width<=0 or age<0 or age>math.min(0.035,math.max(0.008,dt*0.7))then return false end
 local lead=mobile and 0.025 or 0.012
@@ -7649,8 +8996,18 @@ end
 local function hitWindow()
 if not enabled or not alive or not gui.Enabled or not hit.Parent or not cursor.Parent or sentCursor~=nil or os.clock()<nextAction then return false end
 local currentTime=os.clock()
-if frameSerial==lastHitFrame or motion.frame~=frameSerial or currentTime-targetChangedAt<0.13 then return false end
+if frameSerial==lastHitFrame or currentTime-targetChangedAt<settle then return false end
 local position,center,width=cursor.Position.X.Scale,hit.Position.X.Scale,hit.Size.X.Scale
+if highFPS then
+if not hit.Visible or not cursor.Visible or width<=0 or math.abs(center-observedCenter)>0.0001 or math.abs(width-observedWidth)>0.0001 then return false end
+if lastFrameAt==0 or currentTime-lastFrameAt>math.max(0.045,frameTime*2)then return false end
+local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
+local lead=mobile and 0.018 or 0.01
+local projected=motion.reliable and position+(motion.velocity or 0)*lead or position
+local normal=currentTime-hitWaitSince>=0.45
+return watch.hitWindow(position,projected,center,width,share,normal)
+end
+if motion.frame~=frameSerial then return false end
 if math.abs(center-observedCenter)>0.0001 or math.abs(width-observedWidth)>0.0001 or math.abs(position-motion.position)>0.0001 then return false end
 local share=math.clamp(tonumber(cfg.PerfectShare)or 0.4,0,1)
 return smartWindow(position,center,width,math.max(currentTime-motion.at,currentTime-lastFrameAt),motion.velocity or 0,motion.uncertainty or 0,motion.reliable,treasureIsMobile(),frameTime,allowNormal,share)
@@ -7664,10 +9021,9 @@ lastDigAction=os.clock()
 motion.sentAt,motion.roundChanged=lastDigAction,false
 lastHitFrame=frameSerial
 hitWaitSince=lastDigAction
-local minimum=math.max(0.18,tonumber(cfg.Dig and cfg.Dig.MinHitInterval)or 0.35)
-nextAction=lastDigAction+(fastHit and minimum or math.max(minimum,0.35,math.min(frameTime*2,0.8)))
+nextAction=lastDigAction+((highFPS or fastHit)and minimum or math.max(minimum,0.35,math.min(frameTime*2,0.8)))
 elseif err~="WAIT FOR PERFECT"then
-lastDigAction=now
+if not treasureIsMobile()then lastDigAction=now end
 nextAction=now+0.25
 say(treasureIsMobile()and tostring(err)or("CLICK FAILED: "..tostring(err)))
 if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
@@ -7688,9 +9044,11 @@ nextAction=now+0.3
 end
 return 0
 end
+watch.exact=nil
 hitWaitSince,lastHitFrame=0,-1
 resetHitGuard()
 lastBarMotionAt,lastBarCursor,lastBarCenter,lastBarWidth=0,nil,nil,nil
+watch.roundAt,watch.roundGui,watch.roundCenter,watch.roundWidth,watch.roundLives=0,nil,nil,nil,nil
 if not closeMap()then say("CLOSE TREASURE MAP");return 0.3 end
 if not gui then say("WAITING FOR DIG UI");return 0.25 end
 if not ownedMovement then return 0.1 end
@@ -7700,75 +9058,174 @@ local ok,locked=pcall(inputController.IsWorldInputBlocked,inputController)
 if ok and locked then say("WAITING FOR GAME INPUT");return 0.25 end
 end
 if now-spotSince<0.2 then say("WAITING FOR SPOT");return 0.05 end
-if beginFailures>=2 and not worldMatches then
-if syncAttempts>=2 then
-say("WORLD NOT SYNCED")
-return 1
-end
-local target=island.World
-local pos
-if target=="Main"then
-pos=syncAttempts==0 and Vector3.new(-183.870941,-472.063782,-1803.95874)or Vector3.new(-65.74,508.62,7073.65)
-elseif target=="TimeRift"then
-pos=syncAttempts==0 and Vector3.new(114.067284,504.25766,7009.61865)or Vector3.new(-52.5616074,-369.991577,-1528.7002)
-end
-if pos and moveDirect(root,CFrame.new(pos))then
-syncAttempts=syncAttempts+1;syncDeadline=os.clock()+6;nextTravel=0;spotSince=0
-say("SYNCING WORLD")
-warn("[AGONY TREASURE] Direct dig did not start; world mismatch:",world,replicaWorld,target)
-end
-return 0.3
-end
-if beginFailures>=2 and beginFailures%3==2 then
+if beginTapCount<1 and beginFailures>=2 and beginFailures%3==2 then
 pcall(function()player:RequestStreamAroundAsync(spot,3)end)
 if blocked()then return 0.3 end
 end
 local paused=mobilePause()
 if paused then say(paused);return 0.2 end
-say("STARTING DIG")
-local ok,err=nativeClick()
-if not ok then
-say(tostring(err))
-if lastClickError~=err then consoleWarn("[AGONY TREASURE]",err);lastClickError=err end
-nextAction=os.clock()+0.35
+local ready,reason=backgroundReady()
+if not ready then
+if lastClickError~=reason then consoleWarn("[AGONY TREASURE]",reason);lastClickError=reason end
+return 0.3
+end
+scanWalkWarning(os.clock())
+if beginTapCount>=1 then
+if now<beginTapReadyAt or now<nextWalkRecovery then return 0.1 end
+local warned=walkWarningPending
+walkWarningPending=false
+walkAttempts=walkAttempts+1
+nextWalkRecovery=now+1.5
+consoleWarn("[AGONY TREASURE]",warned and "1 tap without dig; walk-up warning detected"or"1 tap without dig; repositioning")
+if walkRecovery(root,hum,spot,key)then
+beginTapCount,beginTapReadyAt=0,0
+walkWarningPending=false
+nextWalkRecovery=0
+spotSince=0
+nextAction=os.clock()+0.15
+return 0.1
+end
+beginTapCount,beginTapReadyAt=0,0
+walkWarningPending=false
+nextWalkRecovery=math.max(nextWalkRecovery,os.clock()+1.5)
+nextAction=math.max(nextAction,nextWalkRecovery)
+spotSince=0
 return 0.15
 end
-local deadline=os.clock()+math.max(2.5,math.min(frameTime*8,10))
+say("STARTING DIG")
+local beforeInput=mouseInputSerial
+local beforeAccepted=mouseAcceptedSerial
+local pcMode=not treasureIsMobile()
+local ok,err=false,nil
+local deadline=os.clock()+math.max(10,math.min(frameTime*12,18))
+local nextClick=0
+local function startedDig()
+return gui.Parent~=nil and(gui.Enabled or player:GetAttribute("DiggingActive")==true)
+end
+local function canStart()
+if blocked()or not ownedMovement or gui.Parent==nil or root~=currentRoot()or hum~=currentHum()or hum.Health<=0 or startedDig()or not cfg.InRange(spot,root.Position)then return false end
+if mobilePause()or not backgroundReady()or UIS:GetFocusedTextBox()then return false end
+local currentOK,currentReplica=pcall(dc.GetReplica,dc)
+if not currentOK or not currentReplica or not currentReplica.Data or mapKey(currentReplica.Data.TreasureHunt)~=key then return false end
+if inputController and type(inputController.IsWorldInputBlocked)=="function"then
+local inputOK,locked=pcall(inputController.IsWorldInputBlocked,inputController)
+if not inputOK or locked then return false end
+end
+return true
+end
 repeat
-if not alive or not enabled then return 0.1 end
-if gui.Enabled or player:GetAttribute("DiggingActive")==true then break end
+if startedDig()then break end
+if blocked()or not ownedMovement or root~=currentRoot()or gui.Parent==nil or not backgroundReady()then return 0.1 end
+local clock=os.clock()
+scanWalkWarning(clock)
+if beginTapCount>=1 and clock>=beginTapReadyAt then break end
+if beginTapCount<1 and clock>=nextClick and canStart()then
+local sent,why=nativeClick(canStart,pcMode and beginInputFailures%2==1)
+if sent then
+ok=true
+beginInputFailures=beginInputFailures+1
+beginTapCount=beginTapCount+1
+if beginTapCount>=1 then beginTapReadyAt=os.clock()+math.max(1.25,math.min(frameTime*3,3.5))end
+else err=why;if not pcMode and why~="WAIT FOR PERFECT"then say("MOBILE INPUT: "..tostring(why))end end
+nextClick=os.clock()+math.max(0.75,math.min(frameTime*1.25,1.5))
+end
+if startedDig()then break end
 task.wait(0.05)
-until os.clock()>=deadline
-local started=gui.Enabled or player:GetAttribute("DiggingActive")==true
+until os.clock()>=deadline and (beginTapCount<1 or os.clock()>=beginTapReadyAt)
+local started=startedDig()
 if started then
-ownDig=true;beginFailures=0;syncAttempts=0;lastDigAction=os.clock();nextAction=os.clock()+0.05;say("DIGGING")
+ownDig=true;beginFailures=0;beginInputFailures=0;beginTapCount,beginTapReadyAt=0,0;syncAttempts=0;lastDigAction=os.clock();nextAction=os.clock()+0.05;say("DIGGING")
 else
-ownDig=false;lastDigAction=0;if ok then beginFailures=beginFailures+1 end
-nextAction=os.clock()+math.min(2,0.3*beginFailures)
+ownDig=false;lastDigAction=0
+local inputResult="Native input sent; dig not confirmed"
+if pcMode then
+if mouseAcceptedSerial>beforeAccepted then
+beginInputFailures=0
+inputResult="Unprocessed mouse input observed; dig not confirmed"
+elseif mouseInputSerial>beforeInput then
+beginInputFailures=beginInputFailures+1
+inputResult="Mouse input processed by UI; dig not confirmed"
+else
+beginInputFailures=beginInputFailures+1
+inputResult="No mouse input observed by Roblox; dig not confirmed"
+end
+end
+if beginTapCount>=1 then beginFailures=beginFailures+1;nextWalkRecovery=0 end
+nextAction=os.clock()+0.25
 say(ok and("DIG RETRY "..beginFailures)or("CLICK FAILED: "..tostring(err)))
 if beginFailures==1 or beginFailures%3==0 then
 local r=currentRoot()
-consoleWarn("[AGONY TREASURE] Begin not confirmed", "Attempt",beginFailures,"Island",state.Island,"World",world,"ReplicaWorld",replicaWorld,"TargetWorld",island.World,"AtTreasureSpot",player:GetAttribute("AtTreasureSpot"),"Distance",r and (r.Position-spot).Magnitude,"Result",ok and "Native click sent; dig not confirmed"or tostring(err))
+consoleWarn("[AGONY TREASURE] Begin not confirmed", "Attempt",beginFailures,"Island",state.Island,"World",world,"ReplicaWorld",replicaWorld,"TargetWorld",island.World,"AtTreasureSpot",player:GetAttribute("AtTreasureSpot"),"Distance",r and (r.Position-spot).Magnitude,"Result",ok and inputResult or tostring(err))
 end
 end
 return 0.1
 end
 settingsUI.setTreasure=toggle(row,function(v)
 enabled=v
+backgroundRetryAt,backgroundPendingAt,backgroundMisses=0,0,0
 updateTreasureCursor()
-if v then reset();nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
+if v then reset();lastPauseReason,lastPauseLog=nil,-math.huge;watch.phase,watch.phaseAt=nil,0;nextMap=0;lastFound=nil;completedMap=nil;completedUntil=0;lastClickError=nil;say("CHECKING")else release(true);reset();completedMap=nil;say("OFF")end
 end)
 settingsUI.treasureIsOn=function()return enabled end
 settingsUI.treasureOwnsMovement=function()return ownedMovement end
 settingsUI.treasureShutdown=function()enabled=false;updateTreasureCursor();release(true);reset()end
 say("OFF")
-task.spawn(function()
-while alive do
+local function recoverWorker(reason)
+consoleWarn("[AGONY TREASURE]",reason)
+local root,hum=currentRoot(),currentHum()
+local gui=pg:FindFirstChild("TreasureDig")
+watch.resumeDig=enabled and (watch.resumeDig or ownDig or ownedMovement) and ((gui and gui.Enabled)or player:GetAttribute("DiggingActive")==true) or false
+if ownedMovement and root and hum then pcall(hum.MoveTo,hum,root.Position)end
+release(false)
+chestAt,chestSeen,pendingChestPoint,pendingChestAt=nil,false,nil,0
+returning,returnStarted,mapPendingUntil=false,0,0
+completedMap,completedUntil=nil,0
+lastFound=nil
+nextMap=os.clock()+1
+local previousMap,previousDirection,previousRejected=digMap,walkDirection,table.clone(walkRejected)
+resetRound(previousMap)
+walkDirection=previousDirection
+walkRejected=previousRejected
+backgroundPendingAt,backgroundRetryAt,backgroundMisses=0,0,0
+if treasureIsMobile()then
+clearStaleTouches(os.clock())
+if touchFault then touchRetryAt=0 else autoTouchPoint,autoTouchUntil=nil,0;touchRetryAt,touchFailures=0,0 end
+end
+end
+local function startWorker()
+watch.token=watch.token+1
+local token=watch.token
+watch.worker=task.spawn(function()
+while alive and watch.token==token do
+watch.tickAt=os.clock()
 local ok,delay=pcall(tick)
-if not ok then release(true);say("RETRYING");consoleWarn("[AGONY TREASURE]",delay);delay=1.5 end
+watch.tickAt=0
+if not ok then
+local recovered,err=pcall(recoverWorker,"Retrying after error: "..tostring(delay))
+if not recovered then consoleWarn("[AGONY TREASURE]","Recovery error:",err);pcall(release,false)end
+delay=1.5
+end
 task.wait(type(delay)=="number"and delay or 0.3)
 end
-release(true)
+if watch.token==token then release(false);watch.tickAt=0 end
+end)
+end
+startWorker()
+task.spawn(function()
+while alive do
+task.wait(5)
+if not alive then break end
+if watch.worker and (coroutine.status(watch.worker)=="dead"or(watch.tickAt>0 and os.clock()-watch.tickAt>90))then
+local dead=coroutine.status(watch.worker)=="dead"
+local cancelled=dead or pcall(task.cancel,watch.worker)
+if cancelled then
+watch.tickAt=0
+local recovered,err=pcall(recoverWorker,dead and "Treasure worker stopped; restarting"or"Treasure worker timeout; restarting")
+if not recovered then consoleWarn("[AGONY TREASURE]","Watchdog recovery error:",err);pcall(release,false)end
+startWorker()
+end
+end
+end
 end)
 end)()
 end
@@ -7777,6 +9234,7 @@ Main="Pets, Quests & Index",
 Farm="Tapping, Rebirth & Skills",
 Egg="Normal Egg Automation",
 Event="",
+Games="Treasure Hunt & Minigames",
 Island="Manual Island Teleport",
 Boss="Blazing Sovereign",
 Trade="Rarity auto trade / incoming gifts",
@@ -7793,6 +9251,7 @@ uiDesign.animate(tabs[n],{BackgroundColor3=active and C.selected or C.card})
 uiDesign.animate(decor.outline,{Color=active and C.red or C.line,Transparency=active and 0.12 or 0.65})
 decor.index.TextColor3=active and C.red or C.muted
 if decor.icon then decor.icon.ImageColor3=active and C.red or C.muted end
+if decor.customTint then decor.customTint(active and C.red or C.muted)end
 decor.arrow.TextColor3=active and C.red or C.muted
 end
 heading.Text=name
@@ -8037,7 +9496,8 @@ local raw={
 {"Royal",2503.81787,1951.04431,6852.85791,0.929622948,0,0.368512124,0,1,0,-0.368512124,0,0.929622948},
 {"Wild West",3489.33496,2584.98877,7067.67529,-0.723264933,0,-0.690570593,0,1,0,0.690570593,0,-0.723264933},
 {"Pirate",4360.36475,3319.50977,6906.94238,-0.54297924,8.94069672e-08,0.839746475,-8.94069672e-08,1.00000012,-2.38418579e-07,-0.839746475,-0,-0.542979002},
-{"Thanksgiving",4388.27051,3301.27881,7045.90967,0.961009264,-1.1920929e-07,-0.27651608,-1.1920929e-07,1,-8.34465027e-07,0.27651608,8.34465027e-07,0.961009264}
+{"Steampunk",5126.72754,4134.38086,6986.91602,-0.996498227,0,-0.0836177245,0,1,0,0.0836177245,0,-0.996498227},
+{"Thanksgiving Egg",-48.1606674,-509.102295,-1952.00671,-0.530507445,-4.86373901e-05,0.847680271,-8.61287117e-05,1,3.4570694e-06,-0.847680271,-7.11679459e-05,-0.530507445}
 }
 local eggs={}
 for _,e in ipairs(raw)do
@@ -8061,20 +9521,96 @@ local islands={
 {"Medieval Island",Vector3.new(2416.52051,1923.57581,7291.42529)},
 {"Wild West Island",Vector3.new(3446.58081,2571.17188,6927.1377),
 CFrame.new(3446.58081,2571.17188,6927.1377,0.957477391,-0.070021525,0.279882163,-1.10119581e-05,0.970092058,0.242737442,-0.288508326,-0.232418686,0.928840399)},
-{"Pirate Island",Vector3.new(-2.51525879,547.898193,6701.2876),CFrame.new(-2.51525879,547.898193,6701.2876,-1.00000012,0,1.62920685e-07,0,1,0,-1.62920685e-07,0,-1.00000012),true}
+{"Pirate Island",Vector3.new(-2.51525879,547.898193,6701.2876),CFrame.new(-2.51525879,547.898193,6701.2876,-1.00000012,0,1.62920685e-07,0,1,0,-1.62920685e-07,0,-1.00000012),true},
+{"Steampunk Island",Vector3.new(29.9876671,547.898193,6690.52734),CFrame.new(29.9876671,547.898193,6690.52734,-0.950081885,0,-0.312000543,0,1,0,0.312000543,0,-0.950081885),true}
 }
 local function eggStand(name)
 local cf=eggs[name]
 if not cf then
 return nil
 end
-if name=="Wild West"or name=="Pirate"then return cf end
-if name=="Thanksgiving"then
-local direction=Vector3.new(cf.LookVector.X,0,cf.LookVector.Z)
-if direction.Magnitude<0.1 then direction=Vector3.new(0,0,-1)end
-local pos=cf.Position-direction.Unit*7
-return CFrame.lookAt(pos,pos+direction.Unit)
+if name=="Thanksgiving Egg"or name=="Steampunk"then
+local r,h=currentRoot(),currentHum()
+if not r or not h then return nil end
+local folder=workspace:FindFirstChild("Eggs")
+local model=folder and(folder:FindFirstChild(name)or(name=="Steampunk"and folder:FindFirstChild("Steampunk Egg")))
+settingsUI.sideStandCache=settingsUI.sideStandCache or{}
+local state=settingsUI.sideStandCache[name]
+if not state then state={};settingsUI.sideStandCache[name]=state end
+if not model or not model:IsA("Model")then
+local now=os.clock()
+if now-(state.streamAt or -math.huge)>3 then
+state.streamAt=now
+task.spawn(function()pcall(function()player:RequestStreamAroundAsync(cf.Position,3)end)end)
 end
+return nil
+end
+local forward=Vector3.new(cf.LookVector.X,0,cf.LookVector.Z)
+if forward.Magnitude<0.1 then forward=Vector3.new(0,0,-1)end
+forward=forward.Unit
+local right=Vector3.new(-forward.Z,0,forward.X)
+local part=model:FindFirstChild("Egg")
+if part and part:IsA("Model")then part=part.PrimaryPart or part:FindFirstChildWhichIsA("BasePart",true)end
+if not part or not part:IsA("BasePart")then part=model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart",true)end
+local center=part and part.Position or cf.Position
+local ok,actual=pcall(function()return require(RS.Modules.Client.Pets.EggIdleAnimation).GetPosition(model)end)
+if ok and typeof(actual)=="Vector3"then center=actual end
+local clearance=math.max(2,h.HipHeight+r.Size.Y/2)
+local radius=math.max(1.5,r.Size.X/2+0.65,r.Size.Z/2+0.65)
+local height=math.max(5,clearance+r.Size.Y/2+2)
+local params=RaycastParams.new()
+params.FilterType=Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances=player.Character and{player.Character,model}or{model}
+params.RespectCanCollide=true
+params.IgnoreWater=true
+local overlap=OverlapParams.new()
+overlap.FilterType=Enum.RaycastFilterType.Exclude
+overlap.FilterDescendantsInstances=player.Character and{player.Character}or{}
+overlap.RespectCanCollide=false
+local function groundAt(pos)
+local hit=workspace:Raycast(Vector3.new(pos.X,cf.Position.Y+14,pos.Z),Vector3.new(0,-30,0),params)
+if not hit or hit.Normal.Y<0.65 or hit.Material==Enum.Material.Water then return nil end
+return hit.Position
+end
+local function safeAt(pos)
+local floor=groundAt(pos)
+if not floor then return nil end
+for _,offset in ipairs({right*radius,-right*radius,forward*radius,-forward*radius})do
+local edge=groundAt(floor+offset)
+if not edge or math.abs(edge.Y-floor.Y)>1 then return nil end
+end
+local boxCenter=floor+Vector3.new(0,height/2+0.3,0)
+local success,parts=pcall(workspace.GetPartBoundsInBox,workspace,CFrame.new(boxCenter),Vector3.new(radius*2,height,radius*2),overlap)
+if not success then return nil end
+for _,obstacle in ipairs(parts)do
+if obstacle.CanCollide or(obstacle:IsDescendantOf(model)and obstacle.Transparency<0.95)then return nil end
+end
+local landing=floor+Vector3.new(0,clearance+0.12,0)
+local face=Vector3.new(center.X,landing.Y,center.Z)
+if (face-landing).Magnitude<0.1 then return nil end
+return CFrame.lookAt(landing,face)
+end
+local cached=state.stand
+if cached and state.model==model and state.root==r and os.clock()-(state.checkedAt or 0)<3 then return cached end
+local preferred,fallback
+for _,direction in ipairs({right,-right,(right-forward*0.55).Unit,(-right-forward*0.55).Unit,(right+forward*0.55).Unit,(-right+forward*0.55).Unit})do
+for _,distance in ipairs(name=="Steampunk"and{7,8,9,9.5,10.5,12,14,16}or{9,9.5,10.5,12,14,16})do
+local stand=safeAt(center+direction*distance)
+if stand then
+if (stand.Position-center).Magnitude<10 then preferred=stand;break end
+if not fallback or (stand.Position-center).Magnitude<(fallback.Position-center).Magnitude then fallback=stand end
+end
+end
+if preferred then break end
+end
+local result=preferred or fallback
+state.stand=result
+state.model=model
+state.root=r
+state.checkedAt=os.clock()
+return result
+end
+if name=="Wild West"or name=="Pirate"then return cf end
 local forward=Vector3.new(
 cf.LookVector.X,
 0,
@@ -8359,7 +9895,7 @@ end)
 return ok
 end
 function settingsUI.selectedHatchQuantity(egg)
-local count=egg=="Thanksgiving"and settingsUI.eventQuantityPreference or settingsUI.hatchQuantityPreference
+local count=egg=="Thanksgiving Egg"and settingsUI.eventQuantityPreference or settingsUI.hatchQuantityPreference
 return count==8 and 8 or(count==1 and 1 or 3)
 end
 function settingsUI.requestSelectedHatch(egg,count)
@@ -8556,7 +10092,9 @@ end
 local displacement=root.Position-stand.Position
 local horizontal=Vector3.new(displacement.X,0,displacement.Z).Magnitude
 local limit=native==target and(target=="Wild West"and 12 or 18)or(target=="Wild West"and 8 or 9)
-local far=horizontal>limit or math.abs(displacement.Y)>14
+local sideEgg=target=="Thanksgiving Egg"or target=="Steampunk"
+if sideEgg then limit=1.75 end
+local far=horizontal>limit or math.abs(displacement.Y)>(sideEgg and 2.5 or 14)
 if far and now>=returnSettleUntil and now-lastReturnAt>=4 then
 if not active()or settingsUI.islandBuyPriority()or busyMovement or hatchTradePaused()or(flags.boss and bossPresent)then return 0.5 end
 if native==target and settingsUI.nativeAutoBusy()and horizontal<35 and math.abs(displacement.Y)<35 then
@@ -8658,11 +10196,11 @@ end)
 end
 setEgg=toggle(eggRow,function(v)
 if not v then
-if eggMode=="Egg"and eggSelected~="Thanksgiving"then stopHatch()end
+if eggMode=="Egg"and eggSelected~="Thanksgiving Egg"then stopHatch()end
 settingsUI.refreshEventHatch()
 return
 end
-if eggMode=="Egg"and eggSelected=="Thanksgiving"then stopHatch()end
+if eggMode=="Egg"and eggSelected=="Thanksgiving Egg"then stopHatch()end
 eggSelected=settingsUI.normalHatchEgg
 if setters.chest then setters.chest(false)end
 startHatch("Egg")
@@ -8670,14 +10208,14 @@ settingsUI.refreshEventHatch()
 end)
 settingsUI.setEventHatch=function(v)
 if not v then
-if eggMode=="Egg"and eggSelected=="Thanksgiving"then
+if eggMode=="Egg"and eggSelected=="Thanksgiving Egg"then
 stopHatch()
 eggSelected=settingsUI.normalHatchEgg
 end
 else
-if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving Egg")then
 setEgg(false)
-eggSelected="Thanksgiving"
+eggSelected="Thanksgiving Egg"
 if setters.chest then setters.chest(false)end
 startHatch("Egg")
 end
@@ -9849,7 +11387,7 @@ end)
 end
 local eggOptions={}
 for _,e in ipairs(raw)do
-if e[1]~="Thanksgiving"then
+if e[1]~="Thanksgiving Egg"then
 table.insert(eggOptions,{
 label=e[1].." Egg",
 value=e[1]
@@ -9857,10 +11395,10 @@ value=e[1]
 end
 end
 settingsUI.selectHatchEgg=function(value,name)
-if value=="Thanksgiving"or not eggs[value]then return end
+if value=="Thanksgiving Egg"or not eggs[value]then return end
 settingsUI.normalHatchEgg=value
 eggSelect.Text=name
-if not(eggMode=="Egg"and eggSelected=="Thanksgiving")then
+if not(eggMode=="Egg"and eggSelected=="Thanksgiving Egg")then
 eggSelected=value
 if settingsUI.setDeleteRarity then settingsUI.setDeleteRarity(settingsUI.getDeleteRarity())end
 if eggMode=="Egg"and not(flags.boss and bossPresent)then returnToEgg()end
@@ -9869,7 +11407,7 @@ settingsUI.refreshEventHatch()
 if configStateChanged then configStateChanged()end
 end
 dropdown(eggSelect,eggOptions,settingsUI.selectHatchEgg)
-dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving"}},function()settingsUI.eventEggSelect.Text="Thanksgiving Egg"end)
+dropdown(settingsUI.eventEggSelect,{{label="Thanksgiving Egg",value="Thanksgiving Egg"}},function()settingsUI.eventEggSelect.Text="Thanksgiving Egg"end)
 do
 local choices={{label="1x Hatch",value=1},{label="3x Hatch",value=3},{label="8x Hatch",value=8}}
 settingsUI.normalizeHatchQuantity=function(value)
@@ -9894,7 +11432,7 @@ dropdown(settingsUI.hatchQuantityButton,choices,settingsUI.setHatchQuantity)
 dropdown(settingsUI.eventQuantityButton,choices,settingsUI.setEventQuantity)
 end
 on(settingsUI.eventHatchButton.MouseButton1Click,function()
-settingsUI.setEventHatch(not(eggMode=="Egg"and eggSelected=="Thanksgiving"))
+settingsUI.setEventHatch(not(eggMode=="Egg"and eggSelected=="Thanksgiving Egg"))
 end)
 local selectedIsland=1
 local islandOptions={}
@@ -11748,6 +13286,12 @@ type(writefile)=="function"
 and type(readfile)=="function"
 and type(isfile)=="function"
 and type(makefolder)=="function"
+function settingsUI.configFileExists(path)
+if not hasFile then return nil end
+local ok,result=pcall(isfile,path)
+if not ok or type(result)~="boolean"then return nil end
+return result
+end
 local autoLoad=false
 local setAutoload
 local restoringConfig=false
@@ -11796,7 +13340,7 @@ for k,v in pairs(flags)do
 f[k]=v
 end
 return{
-Version="11.9.148",
+Version="11.9.192",
 ConfigName=cleanName(configBox.Text),
 Main=f,
 Trade=settingsUI.getTradeConfig and settingsUI.getTradeConfig()or nil,
@@ -11811,14 +13355,15 @@ DeleteRarity=settingsUI.getDeleteRarity(),
 DeleteMutation=settingsUI.getDeleteMutation and settingsUI.getDeleteMutation()or"",
 AutoClaimIndex=settingsUI.indexIsOn(),
 HideIndexRewards=settingsUI.indexHideIsOn(),
-AutoEgg=eggMode=="Egg"and eggSelected~="Thanksgiving",
+AutoEgg=eggMode=="Egg"and eggSelected~="Thanksgiving Egg",
 AutoTreasure=settingsUI.treasureIsOn(),
+TreasureQuantity=settingsUI.treasureQuantityPreference,
 HatchQuantity=settingsUI.hatchQuantityPreference,
 EventHatchQuantity=settingsUI.eventQuantityPreference,
 Movement=settingsUI.getMovementConfig(),
 Render=settingsUI.getRenderConfig(),
 AutoBuyIsland=settingsUI.islandBuyIsOn(),
-AutoEvent=eggMode=="Egg"and eggSelected=="Thanksgiving",
+AutoEvent=eggMode=="Egg"and eggSelected=="Thanksgiving Egg",
 InfiniteJump=infiniteJump,
 Optimizer=optimizeEnabled,
 AutoLoad=autoLoad,
@@ -11843,6 +13388,7 @@ end
 setEgg(false)
 settingsUI.setEventHatch(false)
 settingsUI.setTreasure(false)
+settingsUI.setTreasureQuantity(data.TreasureQuantity)
 settingsUI.setIndex(false)
 if type(data.ConfigName)=="string"then
 configBox.Text=cleanName(data.ConfigName)
@@ -11863,7 +13409,7 @@ if type(data.AntiAFK)=="boolean"then
 settingsUI.setAntiAfk(data.AntiAFK)
 end
 local normal=data.NormalEgg or data.Egg
-if type(normal)~="string"or normal=="Thanksgiving"or not eggs[normal]then normal="Basic"end
+if type(normal)~="string"or normal=="Thanksgiving Egg"or not eggs[normal]then normal="Basic"end
 settingsUI.normalHatchEgg=normal
 eggSelected=normal
 eggSelect.Text=normal.." Egg"
@@ -11924,7 +13470,7 @@ settingsUI.setIslandBuy(false)
 settingsUI.setIslandBuy(data.AutoBuyIsland)
 end
 settingsUI.setShrine(data.AutoShrine==true)
-if data.AutoEvent==true or(data.AutoEgg==true and data.Egg=="Thanksgiving")then
+if data.AutoEvent==true or(data.AutoEgg==true and(data.Egg=="Thanksgiving Egg"or data.Egg=="Thanksgiving"))then
 settingsUI.setEventHatch(true)
 elseif data.AutoEgg==true then
 setEgg(true)
@@ -12025,9 +13571,9 @@ local ok,contents=pcall(function()
 return Http:JSONEncode({Name=cleanName(configBox.Text),AutoLoad=autoLoad})
 end)
 if not ok then return false end
-local mainOK=pcall(writefile,folder.."/_meta.json",contents)
+local mainOK,result=pcall(writefile,folder.."/_meta.json",contents)
 pcall(writefile,localMetaBackup,contents)
-return mainOK
+return mainOK and result~=false
 end
 setAutoload=toggle(autoloadRow,function(v)
 if v and not hasFile then error("Auto Load requires a persistent file API")end
@@ -12047,7 +13593,7 @@ local function add(name)
 if type(name)~="string"or not name:match("^[%w_%-]+$")
 or name:sub(1,1)=="_"then return end
 local path=folder.."/"..name..".json"
-if not hasFile or not isfile(path)then return end
+if settingsUI.configFileExists(path)~=true then return end
 local ok,data=pcall(function()return Http:JSONDecode(readfile(path))end)
 if not ok or type(data)~="table"
 or(type(data.Main)~="table"and data.AutoEgg==nil
@@ -12066,7 +13612,7 @@ add(p:match("/([%w_%-]+)%.json$"))
 end
 end
 end
-if hasFile and isfile(configIndexPath)then
+if settingsUI.configFileExists(configIndexPath)==true then
 local ok,manifest=pcall(function()
 return Http:JSONDecode(readfile(configIndexPath))
 end)
@@ -12074,7 +13620,7 @@ if ok and type(manifest)=="table"then
 for _,name in ipairs(manifest)do add(name)end
 end
 end
-if hasFile and isfile(folder.."/"..cleanName(configBox.Text)..".json")then
+if settingsUI.configFileExists(folder.."/"..cleanName(configBox.Text)..".json")==true then
 add(cleanName(configBox.Text))
 end
 table.sort(names)
@@ -12099,17 +13645,18 @@ local snapshot=configData()
 snapshot.ConfigName=name
 local serialOK,body=pcall(function()return Http:JSONEncode(snapshot)end)
 if not serialOK or type(body)~="string"then return false,"ENCODE FAILED"end
-if lastSavedPath==path and lastSavedBody==body and isfile(path)then
+if lastSavedPath==path and lastSavedBody==body and settingsUI.configFileExists(path)==true then
 return saveMeta(),"ALREADY SAVED"
 end
-local ok=pcall(writefile,path,body)
-if not ok then return false,"SAVE FAILED"end
+local ok,result=pcall(writefile,path,body)
+if not ok or result==false then return false,"SAVE FAILED"end
 local verified,valid=pcall(function()
 if not isfile(path)then return false end
 local stored=Http:JSONDecode(readfile(path))
 return type(stored)=="table"and stored.ConfigName==name
 and stored.AutoLoad==autoLoad
 and stored.AutoTreasure==snapshot.AutoTreasure
+and stored.TreasureQuantity==snapshot.TreasureQuantity
 and stored.AutoEgg==snapshot.AutoEgg
 and stored.AutoEvent==snapshot.AutoEvent
 and stored.NormalEgg==snapshot.NormalEgg
@@ -12158,7 +13705,8 @@ if not settingsUI.configFilesList.Visible then return end
 for _,obj in ipairs(settingsUI.configFilesList:GetChildren())do
 if obj:IsA("GuiButton")or obj:IsA("TextLabel")then obj:Destroy()end
 end
-local files=listSavedConfigs()
+local ok,files=pcall(listSavedConfigs)
+if not ok then files={} end
 if#files==0 then
 local empty=label(settingsUI.configFilesList,"NO SAVED CONFIGS",
 UDim2.new(1,-8,0,28),nil,10)
@@ -12180,8 +13728,8 @@ end
 end
 on(settingsUI.configFilesButton.MouseButton1Click,openConfigFiles)
 on(saveButton.MouseButton1Click,function()
-local ok,result=saveCurrentConfig()
-notice(saveButton,ok and result or result or"SAVE FAILED")
+local called,ok,result=pcall(saveCurrentConfig)
+notice(saveButton,called and(result or(ok and"SAVED"or"SAVE FAILED"))or"SAVE FAILED")
 end)
 end
 local SHARED_PREFIX="AGONYCFG4-"
@@ -12274,9 +13822,10 @@ type(config.Enchant)=="table"and config.Enchant or{},
 {Mythic=tonumber(trade.Thresholds and trade.Thresholds.Mythic)or 50,
 Godly=tonumber(trade.Thresholds and trade.Thresholds.Godly)or 20},
 false,
-{AutoTreasure=config.AutoTreasure==true,HatchQuantity=settingsUI.normalizeHatchQuantity(config.HatchQuantity),
+{AutoTreasure=config.AutoTreasure==true,TreasureQuantity=settingsUI.normalizeTreasureQuantity(config.TreasureQuantity),HatchQuantity=settingsUI.normalizeHatchQuantity(config.HatchQuantity),
 EventHatchQuantity=settingsUI.normalizeHatchQuantity(config.EventHatchQuantity),
 NormalEgg=config.NormalEgg,
+AutoTradeItem=trade.AutoTradeItem==true,ItemTradeAmount=tonumber(trade.ItemTradeAmount)or 1,ItemTradeId=type(trade.ItemTradeId)=="string"and trade.ItemTradeId or"PirateVaultKey",
 Movement=type(config.Movement)=="table"and config.Movement or{},
 Render=type(config.Render)=="table"and config.Render or{}}
 }
@@ -12333,8 +13882,9 @@ local uid=tonumber(packed[5])or 0
 local buyPreference
 if packed[1]==4 and type(packed[16])=="boolean"then buyPreference=packed[16]end
 local extension=packed[1]==4 and type(packed[22])=="table"and packed[22]or{}
+local eventEgg=packed[9]=="Thanksgiving Egg"or packed[9]=="Thanksgiving"
 return{
-Version="11.9.148",
+Version="11.9.192",
 ConfigName=packed[2],
 Main=main,
 Trade={
@@ -12342,18 +13892,20 @@ TargetUserId=uid>0 and uid or nil,
 TargetUsername=packed[6],
 Rarity=type(packed[10])=="string"and packed[10]or"Secret",
 Thresholds=packed[1]==4 and type(packed[20])=="table"and packed[20]or nil,
-AutoTrade=bit(12),AutoAcceptTrade=bit(13)
+AutoTrade=bit(12),AutoAcceptTrade=bit(13),
+AutoTradeItem=extension.AutoTradeItem==true,ItemTradeAmount=tonumber(extension.ItemTradeAmount)or 1,ItemTradeId=type(extension.ItemTradeId)=="string"and extension.ItemTradeId or"PirateVaultKey"
 },
 Webhook={URL=packed[7],Enabled=bit(14)},
-Island=packed[8],Egg=packed[9],
+Island=packed[8],Egg=eventEgg and"Thanksgiving Egg"or packed[9],
 ShrineBlessing=({Golden=true,Luck=true,AutoClicker=true})[packed[11]]and packed[11]or"Golden",
 DeleteRarity=type(packed[12])=="string"and packed[12]or"",
 DeleteMutation=packed[1]==4 and type(packed[13])=="string"and packed[13]or(packed[1]==3 and"Normal"or""),
 AutoClaimIndex=(packed[1]==4 and packed[14]==true)or(packed[1]==3 and packed[13]==true),
 HideIndexRewards=(packed[1]==4 and packed[15]~=false)or(packed[1]==3 and packed[14]~=false),
-AutoEgg=bit(0)and packed[9]~="Thanksgiving",AutoEvent=bit(1)or(bit(0)and packed[9]=="Thanksgiving"),
-NormalEgg=extension.NormalEgg or(packed[9]~="Thanksgiving"and packed[9]or"Basic"),
+AutoEgg=bit(0)and not eventEgg,AutoEvent=bit(1)or(bit(0)and eventEgg),
+NormalEgg=extension.NormalEgg or(not eventEgg and packed[9]or"Basic"),
 AutoTreasure=extension.AutoTreasure==true,
+TreasureQuantity=settingsUI.normalizeTreasureQuantity(extension.TreasureQuantity),
 HatchQuantity=settingsUI.normalizeHatchQuantity(extension.HatchQuantity),
 EventHatchQuantity=settingsUI.normalizeHatchQuantity(extension.EventHatchQuantity),
 Movement=type(extension.Movement)=="table"and extension.Movement or nil,
@@ -12385,17 +13937,16 @@ local legacy=settingsUI.decodeCompact(code:upper())
 if legacy then return legacy,nil end
 return nil,"INVALID CODE"
 end
-local function clipboardFunction()
-return(type(setclipboard)=="function"and setclipboard)
-or(type(toclipboard)=="function"and toclipboard)
-or nil
+local function clipboardFunction(code)
+for _,fn in pairs({setclipboard=setclipboard,toclipboard=toclipboard})do
+if type(fn)=="function"then
+local ok,result=pcall(fn,code)
+if ok and result~=false then return true end
+end
+end
+return false
 end
 on(copyButton.MouseButton1Click,function()
-local clipboard=clipboardFunction()
-if not clipboard then
-notice(copyButton,"NO CLIP API")
-return
-end
 local ok,code=pcall(function()
 task.wait()
 local config=configData()
@@ -12408,6 +13959,7 @@ or decoded.DeleteMutation~=config.DeleteMutation then
 error("AUTO DELETE CONFIG MISMATCH")
 end
 if decoded.AutoTreasure~=config.AutoTreasure
+or decoded.TreasureQuantity~=config.TreasureQuantity
 or decoded.AutoEgg~=config.AutoEgg
 or decoded.AutoEvent~=config.AutoEvent
 or decoded.NormalEgg~=config.NormalEgg
@@ -12427,8 +13979,18 @@ if not ok or type(code)~="string"then
 notice(copyButton,"ENCODE ERROR")
 return
 end
-local copied=pcall(clipboard,code)
-notice(copyButton,copied and"COPIED"or"COPY FAILED")
+if clipboardFunction(code)then
+notice(copyButton,"COPIED")
+else
+local box=settingsUI.pasteBox
+box.Text=code
+pcall(function()
+box:CaptureFocus()
+box.CursorPosition=#code+1
+box.SelectionStart=1
+end)
+notice(copyButton,"COPY TEXT BELOW")
+end
 end)
 on(loadButton.MouseButton1Click,function()
 if not hasFile then notice(loadButton,"NO FILE API")return end
@@ -12481,13 +14043,12 @@ consoleWarn("[AGONY CONFIG] Auto Treasure mismatch after import")
 notice(settingsUI.applyCodeButton,"TREASURE ERROR")
 return
 end
-local saved,result=settingsUI.saveCurrentConfig()
-if saved then
+local called,saved,result=pcall(settingsUI.saveCurrentConfig)
+if called and saved then
 notice(settingsUI.applyCodeButton,"AUTO SAVED")
-elseif result=="NO FILE API"then
-notice(settingsUI.applyCodeButton,"APPLIED ONLY")
 else
-notice(settingsUI.applyCodeButton,"SAVE FAILED")
+notice(settingsUI.applyCodeButton,"APPLIED ONLY")
+if not called or result~="NO FILE API"then consoleWarn("[AGONY CONFIG] Applied; local save unavailable")end
 end
 end
 on(settingsUI.applyCodeButton.MouseButton1Click,function()
@@ -12513,7 +14074,7 @@ end
 end)
 on(configBox.FocusLost,function()
 if autoLoad and autoLoadReady and not restoringConfig then
-local ok,saved,reason=pcall(saveCurrentConfig)
+local ok,saved,reason=pcall(settingsUI.saveCurrentConfig)
 if not ok or not saved then
 consoleWarn("[AGONY CONFIG] Config name save failed:",tostring(not ok and saved or reason))
 end
@@ -12559,20 +14120,20 @@ consoleWarn("[AGONY CONFIG] Auto Load apply failed; keeping saved file for retry
 return
 end
 autoLoadReady=true
-local ok,success,reason=pcall(saveCurrentConfig)
+local ok,success,reason=pcall(settingsUI.saveCurrentConfig)
 if not ok or not success then
 consoleWarn("[AGONY CONFIG] Auto Load restore saved but resave failed:",tostring(not ok and success or reason))
 end
 else
 restoringConfig=false
-local primaryExists=pcall(function()return isfile(path)end)and isfile(path)
-local backupExists=pcall(function()return isfile(localConfigBackup)end)and isfile(localConfigBackup)
-if primaryExists or backupExists then
+local primaryExists=settingsUI.configFileExists(path)
+local backupExists=settingsUI.configFileExists(localConfigBackup)
+if primaryExists~=false or backupExists~=false then
 consoleWarn("[AGONY CONFIG] Saved Auto Load config unreadable; NOT overwriting")
 return
 end
 autoLoadReady=true
-local ok,success=pcall(saveCurrentConfig)
+local ok,success=pcall(settingsUI.saveCurrentConfig)
 if not ok or not success then
 consoleWarn("[AGONY CONFIG] Could not create first Auto Load snapshot")
 end
@@ -13510,7 +15071,7 @@ task.wait(0.15)
 finishLoading()
 end)
 print(
-"[AGONY HUB DEV V11.9.148] Ready"
+"[AGONY HUB DEV V11.9.192] Ready"
 )
 print(
 "[AGONY] Boss priority over hatch"
@@ -13532,12 +15093,12 @@ end
 )
 if not ok then
 if startup.abort then pcall(startup.abort)end
-warn("[AGONY HUB DEV V11.9.148 STARTUP ERROR]",err)
+warn("[AGONY HUB DEV V11.9.192 STARTUP ERROR]",err)
 end
 
 -- =============================================================
 -- ADDED: AGONY HUB OWNER MONITOR V1.10
--- AGONY HUB DEV V11.9.148 above is unchanged.
+-- AGONY HUB DEV V11.9.192 above is unchanged.
 -- Includes: 20-minute owner agent and owner-only statistics GUI.
 -- WARNING: Do not publish this file while it contains live API secrets.
 -- =============================================================
