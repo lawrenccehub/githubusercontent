@@ -7428,9 +7428,9 @@ end
 setupAutoShrine()
 do
 (function()
-local row=card(pages.Games,"Auto Treasure")
-row.LayoutOrder=10
-settingsUI.treasureQuantityButton=rightButton(card(pages.Games,"Treasure Quantity"),"25x Maps")
+local row=card(pages.Main,"Auto Treasure")
+row.LayoutOrder=19
+settingsUI.treasureQuantityButton=rightButton(card(pages.Main,"Treasure Quantity"),"25x Maps")
 settingsUI.treasureQuantityButton.Parent.LayoutOrder=20
 settingsUI.normalizeTreasureQuantity=function(value)
 local count=tonumber(value)
